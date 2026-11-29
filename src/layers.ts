@@ -3,9 +3,9 @@ import type { Clip, Fx, Grade } from './types.ts';
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-export const NO_GRADE: Grade = { brightness: 0, contrast: 0, saturation: 0, warmth: 0 };
+export const NO_GRADE: Grade = { brightness: 0, contrast: 0, saturation: 0, warmth: 0, hue: 0 };
 
-export const isGraded = (g?: Grade): g is Grade => !!g && (g.brightness !== 0 || g.contrast !== 0 || g.saturation !== 0 || g.warmth !== 0);
+export const isGraded = (g?: Grade): g is Grade => !!g && (g.brightness !== 0 || g.contrast !== 0 || g.saturation !== 0 || g.warmth !== 0 || (g.hue ?? 0) !== 0);
 
 export const NO_FX: Fx = { vignette: 0, blur: 0, sharpen: 0, pixelate: 0, chroma: 0, emboss: 0 };
 
@@ -25,7 +25,17 @@ export function gradePixel(rgb: [number, number, number], g: Grade): [number, nu
   const y = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
   const s = 1 + g.saturation;
   const cl = (x: number) => Math.min(1, Math.max(0, x));
-  return [cl(y + (r - y) * s), cl(y + (gr - y) * s), cl(y + (b - y) * s)];
+  const sat: [number, number, number] = [cl(y + (r - y) * s), cl(y + (gr - y) * s), cl(y + (b - y) * s)];
+  const h = (g.hue ?? 0) * Math.PI;
+  if (h === 0) return sat;
+  const c = Math.cos(h);
+  const sn = Math.sin(h);
+  const [R, G, B] = sat;
+  return [
+    cl((0.213 + 0.787 * c - 0.213 * sn) * R + (0.715 - 0.715 * c - 0.715 * sn) * G + (0.072 - 0.072 * c + 0.928 * sn) * B),
+    cl((0.213 - 0.213 * c + 0.143 * sn) * R + (0.715 + 0.285 * c + 0.14 * sn) * G + (0.072 - 0.072 * c - 0.283 * sn) * B),
+    cl((0.213 - 0.213 * c - 0.787 * sn) * R + (0.715 - 0.715 * c + 0.715 * sn) * G + (0.072 + 0.928 * c + 0.072 * sn) * B),
+  ];
 }
 
 const VERT = `attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}`;
@@ -50,6 +60,7 @@ r+=vec3(g.x*.5+g.w*.12,g.x*.5,g.x*.5-g.w*.12);
 r=(r-.5)*(1.+g.y)+.5;
 float y=dot(r,W);
 r=clamp(vec3(y)+(r-vec3(y))*(1.+g.z),0.,1.);
+if(e2.w!=0.){float ha=e2.w*3.14159265;float hc=cos(ha);float hs=sin(ha);mat3 hm=mat3(.213+.787*hc-.213*hs,.213-.213*hc+.143*hs,.213-.213*hc-.787*hs,.715-.715*hc-.715*hs,.715+.285*hc+.14*hs,.715-.715*hc+.715*hs,.072-.072*hc+.928*hs,.072-.072*hc-.283*hs,.072+.928*hc+.072*hs);r=clamp(hm*r,0.,1.);}
 if(e2.z!=0.){vec2 eo=vec2(.0022)*k;float sg=e2.z>0.?1.:-1.;float am=abs(e2.z);float emb=(dot(S(p-eo).rgb,W)-dot(S(p+eo).rgb,W))*sg;r=clamp(mix(r,vec3(.5),am*.55)+vec3(emb*am*3.),0.,1.);}
 if(e1.x!=0.){vec2 vu=(uv-cr.xy)/max(vec2(1.-cr.x-cr.z,1.-cr.y-cr.w),vec2(.001));float m=smoothstep(.2,1.,distance(vu,vec2(.5))*1.4142)*abs(e1.x)*.95;r=e1.x>0.?r*(1.-m):mix(r,vec3(1.),m);}
 gl_FragColor=vec4(r*c.a,c.a);}`;
@@ -128,7 +139,7 @@ function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, h
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src as TexImageSource);
     gl.uniform4f(s.loc, g.brightness, g.contrast, g.saturation, g.warmth);
     gl.uniform4f(s.e1, fx.vignette, fx.blur, 0, fx.sharpen);
-    gl.uniform4f(s.e2, fx.pixelate, fx.chroma, fx.emboss, 0);
+    gl.uniform4f(s.e2, fx.pixelate, fx.chroma, fx.emboss, g.hue ?? 0);
     // the vignette is measured on the part that stays after cropping, so a crop never cuts it away
     gl.uniform4f(s.cr, crop?.l ?? 0, crop?.t ?? 0, crop?.r ?? 0, crop?.b ?? 0);
     // the preview blurs with few samples to stay fast; the export uses 2x (light blur) to 4x (strong blur) as many

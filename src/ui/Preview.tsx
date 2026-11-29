@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { engine } from '../engine.ts';
 import { endFine as hudEndFine, hide, hold, release as releaseHud, say, startFine } from '../hud.ts';
 import { type Rect, baseScale, clampView, fitSegment, shownBox, tapCell, clampZoom, dragView, fitZoom, normAngle, outputSize, pinchView, snapEightCropped, snapView, snapViewCropped, type Pt } from '../geometry.ts';
-import { DOUBLE_MS, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
+import { resolveClip } from '../keys.ts';
+import { DOUBLE_MS, clipAt, selectionHere, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
 import { localPoint } from '../turn.ts';
 import { activeAt, fmtTime, totalOf } from '../timeline.ts';
 import type { Clip, Crop, View } from '../types.ts';
@@ -18,7 +19,8 @@ export function Preview() {
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [avail, setAvail] = useState({ w: 0, h: 0 });
 
-  const clip = project.clips[selected];
+  const clip = useStore((s) => clipAt(s, s.selected));
+  const here = useStore(selectionHere);
   const media = clip && project.media[clip.mediaId];
 
   // the preview always has the shape of the exported video, so the picture can be placed on it directly
@@ -95,7 +97,7 @@ export function Preview() {
       <div class="frame" style={{ width: `${box.w}px`, height: `${box.h}px` }}>
         <canvas ref={canvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} />
         {box.w > 0 && <Gestures boxW={box.w} boxH={box.h} />}
-        {box.w > 0 && clip && media && <TransformBox boxW={box.w} boxH={box.h} />}
+        {box.w > 0 && clip && media && here && <TransformBox boxW={box.w} boxH={box.h} />}
         {box.w > 0 && <GroupBox boxW={box.w} boxH={box.h} />}
         {busy && <div class="overlay-note">{busy}</div>}
         {box.w > 0 && <BuildPies boxW={box.w} boxH={box.h} />}
@@ -138,7 +140,7 @@ function BuildPies({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
       {key.split(';').map((k) => {
         const [is, p] = k.split(',');
         const i = Number(is);
-        const c = st.project.clips[i];
+        const c = clipAt(st, i);
         const m = c && st.project.media[c.mediaId];
         if (!c || !m) return null;
         const view = engine.liveMany?.get(i) ?? (engine.live && engine.live.index === i ? engine.live.view : c.view);
@@ -173,6 +175,8 @@ const fmtDeg = (d: number) => `${Math.round(d)}°`;
 const MULTI_HOLD_MS = 550; // a still finger on empty canvas or on another picture starts a multi-selection
 const HOLD_MS = 900; // on the preview fine control takes twice as long: it is too easy to trigger by accident here
 const JITTER = 10;
+/** a strip was picked on the preview: the timeline zooms to it (it keeps the yellow line where it is), as if the strip itself had been tapped */
+const zoomToStrip = (index: number): void => void window.dispatchEvent(new CustomEvent('pc-zoom-fit', { detail: index }));
 const FINE = 0.1;
 
 type Clip0 = ReturnType<typeof getState>['project']['clips'][number];
@@ -204,7 +208,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
   const groupMembers = (): number[] => {
     const st = getState();
     if (st.multi.length === 0) return [];
-    return activeAt(st.project.clips, st.playhead).filter((i) => st.multi.includes(st.project.clips[i]!.id) && st.project.media[st.project.clips[i]!.mediaId]?.kind !== 'audio');
+    return activeAt(st.project.clips, st.playhead).filter((i) => st.multi.includes(clipAt(st, i)!.id) && st.project.media[clipAt(st, i)!.mediaId]?.kind !== 'audio');
   };
   const fine = useRef(false);
   // edit mode: the box stays where it is and the picture moves inside it, so the crop follows
@@ -229,7 +233,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
 
   const current = (): { clip: Clip0; media: NonNullable<ReturnType<typeof getState>['project']['media'][string]> } | null => {
     const st = getState();
-    const clip = st.project.clips[st.selected];
+    const clip = clipAt(st, st.selected);
     const media = clip && st.project.media[clip.mediaId];
     return clip && media ? { clip, media } : null;
   };
@@ -269,7 +273,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const ys = [0, H / 2, H];
     for (const i of activeAt(st.project.clips, st.playhead)) {
       if (skip.includes(i)) continue;
-      const c = st.project.clips[i]!;
+      const c = clipAt(st, i)!;
       const m = st.project.media[c.mediaId];
       if (!m || m.kind === 'audio') continue;
       const r = shownBox(c.view, inkCrop(c, m), m.width, m.height, W, H);
@@ -296,7 +300,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const ids = [...pts.current.keys()].slice(0, 2);
     base.current = ids.length ? { view: live.current ?? c.clip.view, a: pts.current.get(ids[0]!)!, b: ids[1] !== undefined ? pts.current.get(ids[1])! : null, ids } : null;
     const gm = groupMembers();
-    groupBase.current = gm.length ? gm.map((i) => ({ i, v: groupLive.current?.find(([j]) => j === i)?.[1] ?? getState().project.clips[i]!.view })) : null;
+    groupBase.current = gm.length ? gm.map((i) => ({ i, v: groupLive.current?.find(([j]) => j === i)?.[1] ?? clipAt(getState(), i)!.view })) : null;
     arm.current = new Map(pts.current);
     if (!editRegion.current && getState().handles && getState().multi.length === 0 && c.media.solid === undefined && c.media.kind !== 'audio') {
       const k = inkCrop(c.clip, c.media) ?? { l: 0, t: 0, r: 0, b: 0 };
@@ -322,7 +326,15 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     arm.current = new Map(pts.current);
     timer.current = window.setTimeout(() => {
       if (pts.current.size === 0 || fine.current) return;
+      // fine control is for a picture that is being held: with nothing under the finger (or nothing selected) there is nothing to refine,
+      // and a finger that has left its place (dragged away, even out of the canvas) never counts as holding
+      if (!current() || tap.current?.moved) return;
+      for (const [id, p] of pts.current) {
+        const q = arm.current.get(id);
+        if (q && Math.hypot(p.x - q.x, p.y - q.y) > JITTER) return;
+      }
       rebase();
+      if (!base.current) return;
       setFineLook(true);
       haptic(14);
     }, HOLD_MS);
@@ -380,7 +392,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       return;
     }
     if (armed && v) return void snapNow(armed, v);
-    if (v && v !== getState().project.clips[getState().selected]?.view) {
+    if (v && v !== clipAt(getState(), getState().selected)?.view) {
       updateClip(getState().selected, { view: v });
       engine.live = null;
       engine.draw();
@@ -472,7 +484,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const q = relClient(cx, cy);
     const { boxW: W, boxH: H } = sizes.current;
     for (const i of [...visible].reverse()) {
-      const c = st0.project.clips[i]!;
+      const c = clipAt(st0, i)!;
       const m = st0.project.media[c.mediaId];
       if (!m || m.kind === 'audio') continue;
       const inset = m.textBox ?? { l: 0, t: 0, r: 0, b: 0 };
@@ -498,7 +510,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const i = hitAt(cx, cy);
     if (i < 0) return deselect();
     if (st0.multi.length > 0) return toggleMulti(i);
-    if (i !== st0.selected) return selectClip(i, { keepPlayhead: true });
+    if (i !== st0.selected) return void (selectClip(i, { keepPlayhead: true }), zoomToStrip(i));
     // tapping the picked picture again switches between select mode and edit mode (the strip in the timeline does the same)
     set({ handles: !st0.handles });
   };
@@ -506,7 +518,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
   const holdPick = (cx: number, cy: number, selBefore: number) => {
     const st = getState();
     const i = hitAt(cx, cy);
-    const idOf = (k: number) => st.project.clips[k]?.id;
+    const idOf = (k: number) => clipAt(st, k)?.id;
     const ids = new Set(st.multi.length > 0 ? st.multi : selBefore >= 0 && idOf(selBefore) ? [idOf(selBefore)!] : []);
     if (i >= 0) ids.add(idOf(i)!);
     if (ids.size === 0) return;
@@ -545,7 +557,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const { boxW: W, boxH: H } = sizes.current;
     const out: string[] = [];
     for (const i of activeAt(st.project.clips, st.playhead)) {
-      const c = st.project.clips[i]!;
+      const c = clipAt(st, i)!;
       const m = st.project.media[c.mediaId];
       if (!m || m.kind === 'audio') continue;
       // what counts is the part that shows (cropped, letters only for a text), not the whole picture behind it
@@ -583,17 +595,24 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const st0 = getState();
     const selBefore = st0.selected;
     const visible = activeAt(st0.project.clips, st0.playhead);
+    let reselected = false;
     if (selBefore >= 0 && !visible.includes(getState().selected)) {
+      // the picked strip is not on screen here: the picture that is takes over as a plain selection (select mode, and this touch is not a mode swap)
       const shown = engine.currentIndex();
-      if (shown >= 0) set({ selected: shown });
+      if (shown >= 0) {
+        selectClip(shown, { keepPlayhead: true });
+        reselected = true;
+        zoomToStrip(shown);
+      }
     }
     engine.pause();
     // nothing is selected: the picture under the finger is picked, and it is the one that moves (a tap that only selects is not a mode swap)
-    autoPicked.current = false;
+    autoPicked.current = reselected;
     if (e.isPrimary && selBefore < 0 && st0.multi.length === 0) {
       const h0 = hitAt(e.clientX, e.clientY);
       if (h0 >= 0) {
         selectClip(h0, { keepPlayhead: true });
+        zoomToStrip(h0);
         autoPicked.current = true;
       }
     }
@@ -604,6 +623,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       const pick = hits.length === 0 || hits.includes(getState().selected) ? -1 : hits[0]!;
       if (pick >= 0) {
         selectClip(pick, { keepPlayhead: true });
+        zoomToStrip(pick);
         autoPicked.current = true;
       }
     }
@@ -868,14 +888,14 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       tap.current = null;
       flush();
       const st = getState();
-      const keep = st.multi.length > 0 ? st.multi : holdFrom.current >= 0 && st.project.clips[holdFrom.current] ? [st.project.clips[holdFrom.current]!.id] : [];
+      const keep = st.multi.length > 0 ? st.multi : holdFrom.current >= 0 && clipAt(st, holdFrom.current) ? [clipAt(st, holdFrom.current)!.id] : [];
       if (small) {
         // held and let go without dragging: the picture under the finger joins
         const mid = bd.a;
         const hit = hitAt(lastUp.current.x, lastUp.current.y);
         void mid;
         const all = new Set(keep);
-        if (hit >= 0) all.add(st.project.clips[hit]!.id);
+        if (hit >= 0) all.add(clipAt(st, hit)!.id);
         if (all.size === 1) {
           const k1 = st.project.clips.findIndex((c) => c.id === [...all][0]);
           if (k1 >= 0) selectClip(k1, { keepPlayhead: true });
@@ -930,7 +950,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     let y1 = -Infinity;
     const info: { i: number; v: View }[] = [];
     for (const i of members) {
-      const clip = st.project.clips[i]!;
+      const clip = clipAt(st, i)!;
       const m = st.project.media[clip.mediaId]!;
       const v = clip.view;
       const inset = m.textBox;
@@ -976,7 +996,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       const ny = tcy + s * (cy - uy);
       return [i, { ...v, x: (nx - W / 2) / W, y: (ny - H / 2) / H, zoom: v.zoom * s }];
     });
-    glide(out.map(([i, v]) => [i, st.project.clips[i]!.view, v] as [number, View, View]), () => setViews(out));
+    glide(out.map(([i, v]) => [i, clipAt(st, i)!.view, v] as [number, View, View]), () => setViews(out));
     showBadge(s === sFit ? 'Fit' : 'Fill');
     window.setTimeout(() => !fine.current && showBadge(''), 700);
   };
@@ -991,7 +1011,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     if (members.length > 1) return doubleTapGroup(members, target);
     const st = getState();
     const i = st.selected;
-    const clip = st.project.clips[i];
+    const clip = clipAt(st, i);
     const media = clip && st.project.media[clip.mediaId];
     if (!clip || !media || media.kind === 'audio') return;
     if (st.handles && !fitOnly) {
@@ -1075,7 +1095,7 @@ function boxTargets(W: number, H: number, skip: number[]): { xs: number[]; ys: n
   const ys = [0, H / 2, H];
   for (const i of activeAt(st.project.clips, st.playhead)) {
     if (skip.includes(i)) continue;
-    const c = st.project.clips[i]!;
+    const c = clipAt(st, i)!;
     const m = st.project.media[c.mediaId];
     if (!m || m.kind === 'audio') continue;
     const r = shownBox(c.view, inkCrop(c, m), m.width, m.height, W, H);
@@ -1180,7 +1200,7 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   const on = useStore((s) => s.multi.length === 0); // the box is simply there whenever one strip is selected
   const editing = useStore((s) => s.handles); // select mode: every handle scales; edit mode: the handles crop
   const selected = useStore((s) => s.selected);
-  const clip = useStore((s) => s.project.clips[s.selected]);
+  const clip = useStore((s) => clipAt(s, s.selected));
   const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
   const [drag, setDrag] = useState<{ view: View; crop: Crop } | null>(null);
   const [quiet, setQuiet] = useState(quietNow());
@@ -1579,6 +1599,7 @@ function GroupBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   const clips = useStore((s) => s.project.clips);
   const mediaMap = useStore((s) => s.project.media);
   const playhead = useStore((s) => s.playhead);
+  const rclips = clips.map((c) => resolveClip(c, playhead));
   const [drag, setDrag] = useState<{ f: number; dr: number; P: Pt } | null>(null);
   const [, setPing] = useState(0);
   useEffect(() => {
@@ -1590,7 +1611,7 @@ function GroupBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   const gLast = useRef<{ f: number; dr: number; P: Pt } | null>(null);
   const st = useRef<{ id: number; h: Handle; p0: Pt; raw0: Pt; off: Pt; moved: boolean; last: Pt; anchor: Pt; fineRaw: Pt; fineEff: Pt; fine: boolean; timer: number; frame: HTMLElement | null; members: { i: number; v: View }[]; box: { l: number; t: number; r: number; b: number } } | null>(null);
 
-  const members = multi.length === 0 ? [] : activeAt(clips, playhead).filter((i) => multi.includes(clips[i]!.id) && mediaMap[clips[i]!.mediaId] && mediaMap[clips[i]!.mediaId]!.kind !== 'audio');
+  const members = multi.length === 0 ? [] : activeAt(clips, playhead).filter((i) => multi.includes(rclips[i]!.id) && mediaMap[rclips[i]!.mediaId] && mediaMap[rclips[i]!.mediaId]!.kind !== 'audio');
   const key = members.join();
   const endFine = () => {
     const d = st.current;
@@ -1613,8 +1634,8 @@ function GroupBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   if (members.length === 0) return null;
 
   // the box around all of them, as it is at rest
-  const liveOf = (i: number): Clip => (engine.liveMany?.has(i) ? { ...clips[i]!, view: engine.liveMany.get(i)! } : clips[i]!);
-  const pts = members.flatMap((i) => quadOf(liveOf(i), mediaMap[clips[i]!.mediaId]!, W, H));
+  const liveOf = (i: number): Clip => (engine.liveMany?.has(i) ? { ...clips[i]!, view: engine.liveMany.get(i)! } : rclips[i]!);
+  const pts = members.flatMap((i) => quadOf(liveOf(i), mediaMap[rclips[i]!.mediaId]!, W, H));
   const rest = { l: Math.min(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), r: Math.max(...pts.map((p) => p.x)), b: Math.max(...pts.map((p) => p.y)) };
   const box = st.current?.box ?? rest;
   const base: Record<Handle, Pt> = {
@@ -1663,7 +1684,7 @@ function GroupBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
     const raw0 = frameBox(e);
     const p0 = { x: pos(h).x, y: pos(h).y };
     const off = { x: p0.x - raw0.x, y: p0.y - raw0.y };
-    const d = { id: e.pointerId, h, p0, raw0, off, moved: false, last: p0, anchor: p0, fineRaw: p0, fineEff: p0, fine: false, timer: 0, frame: (e.currentTarget as HTMLElement).parentElement, members: members.map((i) => ({ i, v: clips[i]!.view })), box: rest };
+    const d = { id: e.pointerId, h, p0, raw0, off, moved: false, last: p0, anchor: p0, fineRaw: p0, fineEff: p0, fine: false, timer: 0, frame: (e.currentTarget as HTMLElement).parentElement, members: members.map((i) => ({ i, v: rclips[i]!.view })), box: rest };
     st.current = d;
     const arm = () => {
       clearTimeout(d.timer);
@@ -1770,7 +1791,7 @@ function GroupBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
     <>
       <svg class="tbox glow" width={W} height={H} aria-hidden="true">
         {members.map((i) => (
-          <polygon key={clips[i]!.id} points={quadOf(liveOf(i), mediaMap[clips[i]!.mediaId]!, W, H).map((p) => `${p.x},${p.y}`).join(' ')} />
+          <polygon key={rclips[i]!.id} points={quadOf(liveOf(i), mediaMap[rclips[i]!.mediaId]!, W, H).map((p) => `${p.x},${p.y}`).join(' ')} />
         ))}
       </svg>
       <svg class="tbox group" width={W} height={H} aria-hidden="true">

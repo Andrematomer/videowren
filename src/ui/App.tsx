@@ -45,11 +45,14 @@ function PasteCatcher() {
   return (
     <div class="paste-catch" onClick={close}>
       <div class="paste-card" role="dialog" aria-label="Paste" onClick={(e) => e.stopPropagation()}>
-        <p>Touch and hold the box, then tap <b>Paste</b>.</p>
+        <p>Tap the box, then tap <b>Paste</b>.</p>
         <div
           ref={box}
           class="paste-box"
           contentEditable
+          inputMode="none"
+          spellcheck={false}
+          autocapitalize="off"
           role="textbox"
           aria-label="Paste here"
           onInput={(e) => ((e.currentTarget as HTMLElement).innerHTML = '')}
@@ -131,10 +134,24 @@ export function App() {
   useEffect(() => {
     const fix = () => {
       window.scrollTo(0, 0);
+      const root = document.documentElement;
       const a = document.querySelector('.app') as HTMLElement | null;
       if (!a) return;
+      // the page is laid out and painted again from scratch: the size of the html element is nudged, the app is taken out of the layout for a moment
+      // (a forced reflow in between) and put back, and the window is told it was resized
+      root.style.height = 'calc(100% + 1px)';
+      a.style.display = 'none';
+      void a.offsetHeight;
+      a.style.display = '';
       a.style.height = 'calc(100% + 0.5px)';
-      requestAnimationFrame(() => (a.style.height = ''));
+      window.dispatchEvent(new Event('resize'));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          root.style.height = '';
+          a.style.height = '';
+          window.dispatchEvent(new Event('resize'));
+        }),
+      );
     };
     const back = () => {
       if (document.visibilityState === 'hidden') return;
@@ -177,6 +194,8 @@ export function App() {
       const files = [...(e.dataTransfer?.files ?? [])].filter((f) => /^(image|video|audio)\//.test(f.type) || isImageFile(f) || isAudioFile(f));
       if (files.length === 0) return;
       setEntered(true);
+      // one file has nothing to be arranged: it goes straight in
+      if (files.length === 1) return void importFiles(files, 'time');
       set({ tray: files, sheet: 'import', drawer: null, selected: -1, multi: [], gap: null });
     };
     window.addEventListener('dragenter', over);
@@ -295,25 +314,25 @@ export function App() {
     if (!micOnNow) return;
     return blockOtherFingers((el) => !!el.closest('.tl-bar .play, .tl-bar .tl-btn.mode'));
   }, [micOnNow]);
-  // a strip carried up over the preview: the same, only its own finger works
-  const carryingNow = useStore((s) => s.carrying);
-  useEffect(() => {
-    if (carryingNow !== 'strip') return;
-    return blockOtherFingers((el) => !!el.closest('.strip-clip'));
-  }, [carryingNow]);
-  // carrying a card from the Import tab: the timeline becomes twice as tall as the preview (the strips are bigger to aim at); let go: back to the person's own height
+  // carrying something (a pile from the Add tab, or strips of the timeline): the bars under the preview go away and the timeline takes their room, with the
+  // preview shrunk to a fifth of the height the two share (1:4). Let go: everything comes back to the person's own height
   const carrying = useStore((s) => s.carrying);
   const wasCarrying = useRef(false);
   useEffect(() => {
-    if (carrying === 'tray') {
-      wasCarrying.current = true;
-      const app = document.querySelector('.app');
-      const stage = document.querySelector('.stage') as HTMLElement | null;
-      if (!app || !stage) return;
-      const cs = getComputedStyle(stage);
-      const cur = parseFloat(getComputedStyle(app).getPropertyValue('--tl-h')) || 200;
-      const room = stage.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) + cur;
-      window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: Math.round((room * 2) / 3), anim: true } }));
+    if (carrying) {
+      if (!wasCarrying.current) {
+        wasCarrying.current = true;
+        const app = document.querySelector('.app');
+        const stage = document.querySelector('.stage') as HTMLElement | null;
+        if (!app || !stage) return;
+        const cs = getComputedStyle(stage);
+        const cur = parseFloat(getComputedStyle(app).getPropertyValue('--tl-h')) || 200;
+        const bars = (document.querySelector('.tl-bar') as HTMLElement | null)?.offsetHeight ?? 0;
+        const tabs = (document.querySelector('.tabbar') as HTMLElement | null)?.offsetHeight ?? 0;
+        // the room the preview and the timeline share once the bars are gone
+        const room = stage.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) + cur + bars + tabs;
+        window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: Math.round((room * 4) / 5), anim: true } }));
+      }
     } else if (wasCarrying.current) {
       wasCarrying.current = false;
       window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: userTlH(), anim: true } }));
@@ -421,7 +440,7 @@ export function App() {
   }, []);
 
   return (
-    <div class={`app ${hAnim ? 'h-anim' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${turn ? (turn > 0 ? 'turned-cw' : 'turned-ccw') : ''}`} style={{ '--tl-h': `${tlH}px` } as Record<string, string>}>
+    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${turn ? (turn > 0 ? 'turned-cw' : 'turned-ccw') : ''}`} style={{ '--tl-h': `${tlH}px` } as Record<string, string>}>
       <FilePicker />
       <PasteCatcher />
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}

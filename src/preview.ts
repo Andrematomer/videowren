@@ -1,6 +1,7 @@
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { bakedAudio, keyOf } from './bake.ts';
 import { drawLayer } from './layers.ts';
+import { neverLoud, resolveClip, volumeAtTime } from './keys.ts';
 import { activeAt, clipEnd, sourceAt, totalOf } from './timeline.ts';
 import type { Clip, Crop, Project, View } from './types.ts';
 
@@ -353,7 +354,8 @@ export class PreviewEngine {
     if (this.scrub) list.add(this.scrub.index);
     const order = [...list].sort((a, b) => (p.clips[a]?.track ?? 0) - (p.clips[b]?.track ?? 0) || a - b);
     for (const i of order) {
-      const clip = p.clips[i];
+      const clip0 = p.clips[i];
+      const clip = clip0 && resolveClip(clip0, this.tl); // animated values as they are at the yellow line
       const media = clip && p.media[clip.mediaId];
       if (!clip || !media || media.kind === 'audio') continue;
       const o = { outW: canvas.width, outH: canvas.height, view: this.liveMany?.get(i) ?? (this.live && this.live.index === i ? this.live.view : clip.view), keepBackground: true };
@@ -372,7 +374,7 @@ export class PreviewEngine {
         if (w) drawLayer(ctx, w, media.width, media.height, { opacity: look.opacity, crop: look.crop }, { ...o, srcW: w.width, srcH: w.height });
         continue;
       }
-      const still = this.fullOk && !this.playing && !this.live && !this.liveMany && !this.cropLive;
+      const still = this.fullOk && !this.holding && !this.playing && !this.live && !this.liveMany && !this.cropLive;
       const img = (still && media.kind === 'image' ? this.deps.getFullImage(clip.mediaId) : undefined) ?? this.deps.getImage(clip.mediaId);
       if (img) {
         if (faint) drawLayer(ctx, img, img.width, img.height, faint, o);
@@ -395,33 +397,61 @@ export class PreviewEngine {
     this.onDraw?.();
   }
 
-  /** replaces the picture by two halves: the first frame kept (left) and the last frame kept (right) of the strip being trimmed, each as the strip really looks (position, size, crop) */
+  /** the overlay that holds the split view: it covers the whole preview area (not only the canvas), so each half is as large as it can be */
+  private splitEl: HTMLCanvasElement | null = null;
+  private overlay(): HTMLCanvasElement | null {
+    const stage = this.canvas?.closest('.stage') as HTMLElement | null;
+    if (!stage) return null;
+    if (!this.splitEl) {
+      const c = document.createElement('canvas');
+      c.className = 'split-view';
+      this.splitEl = c;
+    }
+    if (this.splitEl.parentElement !== stage) stage.appendChild(this.splitEl);
+    const r = stage.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(2, Math.round(r.width * dpr));
+    const h = Math.max(2, Math.round(r.height * dpr));
+    if (this.splitEl.width !== w || this.splitEl.height !== h) {
+      this.splitEl.width = w;
+      this.splitEl.height = h;
+    }
+    return this.splitEl;
+  }
+  private hideOverlay(): void {
+    this.splitEl?.remove();
+  }
+
+  /** shows two halves over the whole preview area: the first frame kept (left) and the last frame kept (right) of the strip being trimmed, each as the strip really looks (position, size, crop) */
   private composeSplit(): void {
-    const ctx = this.ctx;
     const c = this.canvas;
     const sp = this.split;
-    if (!ctx || !c || !sp) return;
-    const W = c.width;
-    const H = c.height;
+    const ov = this.overlay();
+    if (!c || !sp || !ov) return;
+    const ctx = ov.getContext('2d')!;
+    const W = ov.width;
+    const H = ov.height;
     const snap = (this.liveSnap ??= document.createElement('canvas'));
-    snap.width = W;
-    snap.height = H;
+    snap.width = c.width;
+    snap.height = c.height;
     snap.getContext('2d')!.drawImage(c, 0, 0);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#000';
+    ctx.fillStyle = '#0b0e10';
     ctx.fillRect(0, 0, W, H);
     const gap = Math.max(4, W * 0.006);
     const pw = (W - gap) / 2;
-    const k = pw / W;
-    const ph = H * k;
-    const y = (H - ph) / 2;
     const left = sp.liveSide === 'left' ? snap : sp.still;
     const right = sp.liveSide === 'left' ? sp.still : snap;
-    if (left) ctx.drawImage(left, 0, y, pw, ph);
-    if (right) ctx.drawImage(right, pw + gap, y, pw, ph);
+    // each half is the picture as large as it fits into its half of the area
+    const k = Math.min(pw / c.width, H / c.height);
+    const dw = c.width * k;
+    const dh = c.height * k;
+    const y = (H - dh) / 2;
+    if (left) ctx.drawImage(left, (pw - dw) / 2, y, dw, dh);
+    if (right) ctx.drawImage(right, pw + gap + (pw - dw) / 2, y, dw, dh);
     ctx.fillStyle = '#ffc933';
     ctx.fillRect(pw, 0, gap, H);
-    const fs = Math.max(12, Math.round(W * 0.034));
+    const fs = Math.max(12, Math.round(Math.min(W * 0.045, 26)));
     ctx.font = `700 ${fs}px system-ui, -apple-system, sans-serif`;
     ctx.textBaseline = 'top';
     ctx.lineJoin = 'round';
@@ -429,7 +459,7 @@ export class PreviewEngine {
     ctx.strokeStyle = 'rgba(0,0,0,0.85)';
     ctx.fillStyle = '#fff';
     this.splitLabels.forEach((t, i) => {
-      const x = (i === 0 ? 0 : pw + gap) + fs * 0.6;
+      const x = (i === 0 ? (pw - dw) / 2 : pw + gap + (pw - dw) / 2) + fs * 0.6;
       ctx.strokeText(t, x, y + fs * 0.5);
       ctx.fillText(t, x, y + fs * 0.5);
     });
@@ -466,6 +496,7 @@ export class PreviewEngine {
     this.splitLabels = [a, b];
   }
   endSplit(): void {
+    this.hideOverlay();
     this.isolate = false;
     this.split = null;
     this.splitBusy = false;
@@ -566,8 +597,9 @@ export class PreviewEngine {
       }
       const wantT = sourceAt(clip, t);
       const own = !this.bakeable(clip);
-      v.muted = !own || clip.volume <= 0 || this.silent;
-      if (own) v.volume = Math.max(0, Math.min(1, clip.volume));
+      const vol = volumeAtTime(clip, t);
+      v.muted = !own || vol <= 0 || this.silent;
+      if (own) v.volume = Math.max(0, Math.min(1, vol));
       if (Math.abs(v.playbackRate - clip.speed) > 1e-3) {
         v.playbackRate = clip.speed;
         v.defaultPlaybackRate = clip.speed;
@@ -627,12 +659,12 @@ export class PreviewEngine {
         s.src.disconnect();
         s.gain.disconnect();
         this.sounds.delete(id);
-      } else s.gain.gain.value = c.volume;
+      } else s.gain.gain.value = volumeAtTime(c, t);
     }
     const actx = this.actx;
     if (!actx) return;
     const startFor = (c: Clip) => {
-      if (!this.bakeable(c) || this.sounds.has(c.id) || this.pending.has(c.id) || c.volume <= 0) return;
+      if (!this.bakeable(c) || this.sounds.has(c.id) || this.pending.has(c.id) || neverLoud(c)) return;
       const blob = this.deps.getBlob(c.mediaId)!;
       const key = keyOf(c);
       this.pending.add(c.id);
@@ -644,7 +676,7 @@ export class PreviewEngine {
         if (this.tl < now.at || this.tl >= clipEnd(now) || this.sounds.has(c.id)) return;
         const src = actx.createBufferSource();
         const gain = actx.createGain();
-        gain.gain.value = now.volume;
+        gain.gain.value = volumeAtTime(now, this.tl);
         src.buffer = buf;
         src.connect(gain).connect(this.out());
         const offset = this.tl - now.at;
@@ -654,7 +686,7 @@ export class PreviewEngine {
     };
     for (const i of activeAt(clips, t)) startFor(clips[i]!);
     // sounds that start soon are rendered ahead of time
-    for (const c of clips) if (c.at > t && c.at - t < 6) void (this.bakeable(c) && c.volume > 0 && bakedAudio(this.deps.getBlob(c.mediaId)!, c));
+    for (const c of clips) if (c.at > t && c.at - t < 6) void (this.bakeable(c) && !neverLoud(c) && bakedAudio(this.deps.getBlob(c.mediaId)!, c));
   }
 
   // ---------- transport ----------

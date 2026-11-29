@@ -14,6 +14,8 @@ fixed length (for example 60-second parts for Instagram Stories).
 
 Runs entirely in the browser. No account, no upload, no watermark, no ads, and no trackers or analytics: nothing about you or your videos ever leaves the device.
 
+> **Work in progress.** VideoWren is still under active development. Things change often and bugs are likely, so keep your original videos and do not rely on it for anything you cannot redo.
+
 **Try it:** https://videowren.web.app/
 
 It works as a normal web page. Installing it as an app is optional: that only adds offline use and
@@ -35,15 +37,16 @@ After the first visit it works with no connection.
 |---|---|
 | Timeline | Lanes of strips; the yellow line is fixed and the timeline scrolls under it. Pinch to zoom (from a frame up to about ten minutes across the screen). Higher lanes draw on top. Hold a strip to lift it, then drag it in time or to another lane; it snaps to the edges of its neighbors on any layer. Drag the handles of the selected strip to trim; hold still for fine control. In edit mode, dragging a video or sound strip slips its content inside the strip. Drag up or down on the timeline to zoom, sideways to seek; the line catches strip edges and marks every strip that has that edge. |
 | Gaps | Tap empty space between strips to pick the gap (dark red), tap its trash can to remove it: everything after it moves earlier, and anything that would collide hops to the next free lane. |
-| Tabs | With a clip selected: its tabs (Speed, Sound, Look, Text...) raise a drawer over the timeline. With nothing selected (tap an empty lane, a gap or the space around the canvas): Import, Canvas, Settings (with Delete project), Export. Every panel has a × to close it. |
+| Tabs | With a clip selected: its tabs (Speed, Sound, Look, Text...) raise a drawer over the timeline. With nothing selected (tap an empty lane, a gap or the space around the canvas): Add, Canvas, Settings (with Delete project), Export. Every panel has a × to close it. |
 | Middle bar | Play, Delete, Undo, Redo, Split (the gap icon), Duplicate (the copy sits at the same time, one layer out). With nothing selected, Delete becomes Simplify timeline and Duplicate becomes Paste. The whole area after the dashed line is the pane divider: drag or flick it to trade height between preview and timeline. |
 | Empty lanes | Tap an empty lane that lies between used lanes to pick it (dark red), tap it again to take it out: the strips on its far side (further from lane 0) move one lane closer. Simplify timeline (button in the middle bar when nothing is selected)  moves every strip as close to lane 0 as it can go without changing what covers what. |
+| Keyframes | In edit mode the middle bar has a first-frame button, a last-frame button and a diamond: tap the diamond to key the position, zoom, turn and crop at the yellow line (tap it on an existing key to remove it). Sliders (Look, Effects, volume) have a diamond at their right end that keys that value. Keys are tied to the footage, so they follow the strip when it is moved, trimmed or sped up, and the value eases in and out between keys. Every animated value gets its own row in the selected strip, and the other lanes shrink to make room. Text outline thickness cannot be keyed. |
 | Split | The Split button cuts the selected strip at the yellow line, or every strip under the line when nothing is selected. |
 | Several strips | Hold on empty space in the timeline (a gap too) or on the preview, even outside the canvas, until the box appears, then drag it over strips to pick them. Tap strips to add or remove them, or hold and box again to add more. A box around the picked strips on screen scales and turns them as a group, and so do one or two fingers on the preview. Tabs shared by all of them stay; sound, speed and look changes reach all, and dragging one moves all. |
 | Full preview | Drag or flick the ⇕ area at the end of the middle bar down until less than one lane shows and release: the preview fills the screen with Delete, Undo, Redo, Duplicate and Exit. Dragging it up shrinks the preview to nothing. |
 | Speed | A snapping slider from 0.25× to 4×. The voice keeps its pitch, or follows the speed if you prefer. |
 | Effects | Vignette, blur, glow, sharpen, pixelate and color split, per clip, for video, pictures, text and color (needs WebGL). Every effect starts at 0 and is skipped entirely until raised. |
-| Look | Opacity, brightness, contrast, color and warmth, per clip, for video and pictures (needs WebGL). |
+| Look | Opacity, brightness, contrast, color, warmth and hue, per clip, for video and pictures (needs WebGL). |
 | Place and crop | Drag, pinch and twist the clip on the preview, with snapping to the center, edges, quarter turns, "fits" and "fills"; up to 90% of it can leave the frame. Tap once for a transform box (scale, turn, crop); tapping the picture or any of the box's handles switches between select and edit mode, which helps when a small picture is covered by its own handles. |
 | Text | Several fonts and colors; the next text starts from the last style you used. Text is a picture like any other. |
 | Sound | Several sound lanes (mp3, m4a, wav), volume and mute per clip, and the sound of videos is mixed in. |
@@ -94,10 +97,12 @@ MIT. See [LICENSE](LICENSE).
 
 ## Import, recording, taps
 
-- **Import tab** (first tab with nothing selected): Media, Text, Color, Clipboard. One item is placed at once; several wait as a pile of thumbnails (videos already get their preview copies) that is dragged onto the timeline or the preview; the outline shows the landing place and a yellow line joins it to the finger on touch screens.
-- **Tapping a strip**: 1st tap selects (the yellow line glides to it), 2nd tap goes into edit mode and zooms the strip to the middle of the timeline, 3rd tap goes back to select mode and the earlier zoom (unless changed by hand). The picked picture in the preview toggles the mode in the same way. The button at the left of the middle bar is fit/fill. Seeking never deselects. No double-tap gestures are used (slider names reset with one tap).
-- **Dropping files from outside** (Files, Photos, another window): they are let go anywhere on the page and wait in the Import tab as a card, to be dragged to a place there.
-- Pictures, colors and texts can be made longer to the left in edit mode; a finger at the edge of the timeline scrolls it while an edge, or the Import card, is dragged.
+- While a pile or strips are dragged, the bars under the timeline slide away and the timeline gets four fifths of the screen; the preview can never be smaller than a fifth. Hold a strip (or several picked ones) and drop it on the preview to stack it on layers at the yellow line.
+
+- **Add tab** (first tab with nothing selected): Media, Text, Color, Clipboard. One item is placed at once; several wait as a pile of thumbnails (videos already get their preview copies) that is dragged onto the timeline or the preview; the outline shows the landing place and a yellow line joins it to the finger on touch screens.
+- **Tapping a strip**: 1st tap selects (the yellow line glides to it), 2nd tap goes into edit mode and zooms the strip to the middle of the timeline, 3rd tap goes back to select mode (the zoom stays). The picked picture in the preview toggles the mode in the same way, and picking a strip there zooms the timeline to it. When the yellow line leaves the picked strip, its box and tabs hide until the line is back on it. The button at the left of the middle bar is fit/fill, and in edit mode it resets the crop. Seeking never deselects. No double-tap gestures are used (slider names reset with one tap).
+- **Dropping files from outside** (Files, Photos, another window): they are let go anywhere on the page and wait in the Add tab as a card, to be dragged to a place there.
+- Pictures, colors and texts can be made longer to the left in edit mode; a finger at the edge of the timeline scrolls it while an edge, or the Add card, is dragged.
 - **Volume** goes from 0 to 400 %.
 - While a video's preview copy is being made, the current frame is decoded at preview size (the copy pauses meanwhile), the last frame stays while seeking, and the moving light and note stay on top.
 

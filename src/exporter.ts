@@ -17,6 +17,7 @@ import {
 } from 'mediabunny';
 import { audioBitrate, videoBitrate } from './bitrate.ts';
 import { mediaEntry, mediaFullBitmap } from './media.ts';
+import { neverLoud, resolveClip, volumeAtTime } from './keys.ts';
 import { outputSize } from './geometry.ts';
 import { drawLayer } from './layers.ts';
 import { resample, timeStretch } from './stretch.ts';
@@ -158,7 +159,7 @@ async function renderPartAudio(
   for (let i = 0; i < clips.length; i++) {
     const clip = clips[i]!;
     const s = srcs.get(clip.mediaId);
-    if (!s?.at || clip.volume <= 0) continue;
+    if (!s?.at || neverLoud(clip)) continue;
     const outStart = Math.max(part.start, clip.at);
     const outEnd = Math.min(part.end, clip.at + clipDuration(clip));
     if (outEnd - outStart < 1e-3) continue;
@@ -181,7 +182,19 @@ async function renderPartAudio(
       }
     }
     const stretched = clip.keepPitch ? timeStretch(chans, rate, clip.speed) : resample(chans, clip.speed);
-    if (clip.volume !== 1) for (const ch of stretched) for (let i = 0; i < ch.length; i++) ch[i]! *= clip.volume;
+    if (clip.keys?.p?.volume?.length) {
+      // an animated volume: the gain is worked out every few milliseconds and glides in between
+      const BLK = 256;
+      for (const ch of stretched) {
+        let g0 = volumeAtTime(clip, outStart);
+        for (let j = 0; j < ch.length; j += BLK) {
+          const g1 = volumeAtTime(clip, outStart + (j + BLK) / rate);
+          const n = Math.min(BLK, ch.length - j);
+          for (let k = 0; k < n; k++) ch[j + k]! *= g0 + ((g1 - g0) * k) / BLK;
+          g0 = g1;
+        }
+      }
+    } else if (clip.volume !== 1) for (const ch of stretched) for (let i = 0; i < ch.length; i++) ch[i]! *= clip.volume;
     const ab = new AudioBuffer({ length: stretched[0]!.length, numberOfChannels: chCount, sampleRate: rate });
     stretched.forEach((data, c) => ab.copyToChannel(data as Float32Array<ArrayBuffer>, c));
     const node = ctx.createBufferSource();
@@ -227,7 +240,7 @@ export async function exportProject(
   }
   if (codec !== 'avc') warnings.push("This device can't make H.264 video, so the files use VP9. Some apps may not accept them.");
 
-  const wantsAudio = clips.some((c) => c.volume > 0 && project.media[c.mediaId]?.hasAudio);
+  const wantsAudio = clips.some((c) => !neverLoud(c) && project.media[c.mediaId]?.hasAudio);
   let plan: AudioPlan | null = null;
   if (wantsAudio) {
     plan = typeof AudioEncoder === 'undefined' ? null : await pickAudioPlan(audioBitrate(bitrate));
@@ -310,7 +323,7 @@ export async function exportProject(
             }
           }
           for (const i of playing) {
-            const clip = clips[i]!;
+            const clip = resolveClip(clips[i]!, t);
             const src = srcs.get(clip.mediaId)!;
             if (project.media[clip.mediaId]?.kind === 'audio') continue;
             const o = { outW, outH, view: clip.view, keepBackground: true };
@@ -387,7 +400,7 @@ export async function exportFrame(project: Project, getBlob: (mediaId: string) =
   const readers: FrameReader[] = [];
   try {
     for (const i of activeAt(clips, t)) {
-      const clip = clips[i]!;
+      const clip = resolveClip(clips[i]!, t);
       const media = project.media[clip.mediaId];
       if (!media || media.kind === 'audio') continue;
       const o = { outW, outH, view: clip.view, keepBackground: true };

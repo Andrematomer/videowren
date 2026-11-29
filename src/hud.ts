@@ -54,7 +54,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pointerup', gone, true);
   window.addEventListener('pointercancel', gone, true);
 }
-const isFine = (b: HTMLElement) => b.textContent === 'FINE';
+const isFine = (b: HTMLElement) => b.textContent === 'FINE' || b.dataset.fine === '1';
 
 function clear(): void {
   const b = el();
@@ -105,11 +105,26 @@ export function startFine(): void {
   b.classList.add('on');
   queuePlace();
 }
+/** while FINE is on, the capsule shows the value being set ("Fine 45%") */
+export function fineValue(text: string): void {
+  const b = el();
+  if (!b || !isFine(b)) return;
+  b.dataset.fine = '1';
+  b.textContent = `Fine ${text}`;
+}
 export function endFine(): void {
   const b = el();
   if (b && isFine(b)) (b.textContent = ''), b.classList.remove('on');
+  if (b) delete b.dataset.fine;
 }
 /** hides whatever the capsule shows right now, unless it is FINE */
 export function hide(): void {
+  // a message stays at least a moment (a one-off like "Split" is not wiped by the redraw that follows the action)
+  const wait = minUntil - performance.now();
+  if (wait > 0 && !holding) {
+    clearTimeout(timer);
+    timer = window.setTimeout(clear, wait);
+    return;
+  }
   clear();
 }

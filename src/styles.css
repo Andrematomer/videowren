@@ -3691,3 +3691,134 @@ button.tl-time.tap {
   user-select: text;
   outline: none;
 }
+
+
+/* ---- keyframes ---- */
+.kf-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+.kf-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: rgba(255, 255, 255, 0.75);
+}
+.kf-name {
+  position: absolute;
+  left: 22px;
+  top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+  white-space: nowrap;
+}
+.kf {
+  position: absolute;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  margin: -6.5px 0 0 -6.5px;
+  transform: rotate(45deg);
+  background: #ffe600;
+  border: 1.5px solid rgba(80, 60, 0, 0.9);
+  box-sizing: border-box;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.kf.hit {
+  background: #fff;
+  box-shadow: 0 0 0 2px #ffe600, 0 0 6px rgba(0, 0, 0, 0.6);
+}
+.strip-clip.edit .strip-thumb {
+  opacity: 0.55;
+}
+.tl-bar .tl-btn.key-on {
+  color: #ffd400;
+}
+/* the diamond at the end of a slider: hollow, yellow when the yellow line is on a key */
+.kfb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  border-radius: 10px;
+}
+.kfb.on {
+  color: #ffd400;
+}
+.chips.center {
+  justify-content: center;
+}
+
+/* ---- layers: smooth growing and shrinking, centred numbers ---- */
+.tl-lane {
+  display: flex;
+  align-items: center;
+  transition: top 0.22s ease, height 0.22s ease;
+}
+.strip-clip:not(.lifted) {
+  transition: top 0.22s ease, height 0.22s ease;
+}
+.tl-lane-name {
+  width: 22px;
+  padding: 0;
+  text-align: center;
+  line-height: 1;
+}
+.strip-clip.flown {
+  opacity: 0;
+}
+.strip-fly .tray-thumb {
+  background-color: #3a4552;
+  background-size: cover;
+  background-position: center;
+}
+
+/* ---- carrying: the bars under the preview step aside, the timeline takes their room ---- */
+.tl-bar {
+  max-height: 64px;
+  overflow: visible;
+  transition: max-height 0.28s ease, padding 0.28s ease, opacity 0.2s ease;
+}
+.tabbar {
+  max-height: 140px;
+  transition: max-height 0.28s ease, padding 0.28s ease, opacity 0.2s ease;
+}
+.app.carry .tl-bar,
+.app.carry .tabbar {
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  overflow: hidden;
+  border-width: 0;
+  pointer-events: none;
+}
+.app.carry .drawer {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* the trim / offset split view covers the whole preview area, not only the canvas */
+.stage .split-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 6;
+  pointer-events: none;
+}

@@ -1,5 +1,4 @@
 import { createPortal } from 'preact/compat';
-import { blockOtherFingers } from './block.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { dragCtl, endDrop } from '../dropAim.ts';
 import { engine } from '../engine.ts';
@@ -18,7 +17,7 @@ import { Sheet } from './Sheet.tsx';
 export function ImportSheet({ onClose }: { onClose: () => void }) {
   const tray = useStore((s) => s.tray);
   return (
-    <Sheet title="Import" onClose={onClose}>
+    <Sheet title="Add" onClose={onClose}>
       {tray.length > 0 ? <Tray files={tray} /> : <Choices onDone={onClose} />}
     </Sheet>
   );
@@ -118,33 +117,20 @@ function Tray({ files }: { files: File[] }) {
     },
     [],
   );
-  // while the card is carried, no other finger works on the app (the carrying finger keeps its pointer, so its events come from the card)
-  useEffect(() => {
-    if (!drag) return;
-    return blockOtherFingers((el) => !!el.closest('.tray-card'));
-  }, [!!drag]);
-
   const down = (e: PointerEvent) => {
     st.current = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
-  const move = (e: PointerEvent) => {
+  /** the card is let go: dropped where the finger is. Also used when a second finger touches (it drops the card at once, so nothing can be left hanging) and when the system takes the touch away */
+  const finish = (commit: boolean) => {
     const d = st.current;
-    if (!d || d.id !== e.pointerId) return;
-    if (!d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
-    d.on = true;
-    e.preventDefault();
-    setDrag({ x: e.clientX, y: e.clientY });
-    dragCtl.cur?.move(e.clientX, e.clientY, kinds, durs);
-  };
-  const up = (e: PointerEvent) => {
-    const d = st.current;
-    if (!d || d.id !== e.pointerId) return;
+    if (!d) return;
     st.current = null;
+    stopWin.current?.();
     setDrag(null);
     if (!d.on) return;
     const r = dragCtl.cur?.end();
-    if (!r || e.type === 'pointercancel') return endDrop();
+    if (!r || !commit) return endDrop();
     if (r.lane && r.target) {
       claimPrepared(files);
       set({ tray: [], sheet: 'none' });
@@ -158,6 +144,55 @@ function Tray({ files }: { files: File[] }) {
       endDrop();
       toast('Let go over the timeline or the preview.');
     }
+  };
+  const stopWin = useRef<(() => void) | null>(null);
+  /** while the card is carried the window itself watches the touch: a lost lift-off, a system cancel or a second finger all end the drag */
+  const watch = (id: number) => {
+    stopWin.current?.();
+    const up = (e: PointerEvent) => e.pointerId === id && finish(e.type === 'pointerup');
+    const down = (e: PointerEvent) => {
+      if (e.pointerId === id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      finish(true);
+    };
+    const tstart = (e: TouchEvent) => {
+      if (e.touches.length < 2) return;
+      e.preventDefault();
+      finish(true);
+    };
+    const tend = (e: TouchEvent) => e.touches.length === 0 && finish(true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('touchstart', tstart, { capture: true, passive: false });
+    window.addEventListener('touchend', tend, true);
+    window.addEventListener('touchcancel', tend, true);
+    stopWin.current = () => {
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('touchstart', tstart, true);
+      window.removeEventListener('touchend', tend, true);
+      window.removeEventListener('touchcancel', tend, true);
+      stopWin.current = null;
+    };
+  };
+  useEffect(() => () => stopWin.current?.(), []);
+  const move = (e: PointerEvent) => {
+    const d = st.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+    if (!d.on) watch(d.id);
+    d.on = true;
+    e.preventDefault();
+    setDrag({ x: e.clientX, y: e.clientY });
+    dragCtl.cur?.move(e.clientX, e.clientY, kinds, durs);
+  };
+  const up = (e: PointerEvent) => {
+    const d = st.current;
+    if (!d || d.id !== e.pointerId) return;
+    finish(e.type === 'pointerup');
   };
   return (
     <div class="tray">

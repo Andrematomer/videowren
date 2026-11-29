@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { NO_FX, NO_GRADE, isFx } from '../layers.ts';
-import { editText, set, setSolidColor, setSpeed, targets, updateClip, useStore, type Tool } from '../store.ts';
+import { clipAt, editText, selectionHere, set, setSolidColor, setSpeed, targets, toggleValue, updateClip, useStore, type Tool } from '../store.ts';
 import { TEXT_FONTS, autoOutline } from '../text.ts';
 import { MAX_SPEED, MIN_SPEED, clipDuration, fmtTime } from '../timeline.ts';
 import type { Fx, Grade, MediaInfo } from '../types.ts';
 import { engine } from '../engine.ts';
+import { KEY_LABEL, hasKeyAt, sameKey, srcTime } from '../keys.ts';
+import type { KeyName } from '../types.ts';
 import { LevelBar } from './LevelBar.tsx';
 import { micLevel } from '../recorder.ts';
 import { ReplacePanel } from './ImportSheet.tsx';
-import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon } from './icons.tsx';
+import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, OutlineIcon, DiamondIcon, SquarePlus } from './icons.tsx';
 import { Slider } from './Slider.tsx';
 import { useSwap } from './swap.ts';
 
@@ -26,6 +28,7 @@ const TABS: TabDef[] = [
   { key: 'replace', name: 'Replace', icon: () => <ReplaceIcon /> },
   { key: 'text', name: 'Text', icon: TextIcon },
   { key: 'color', name: 'Color', icon: () => <PaintBucket /> },
+  { key: 'outline', name: 'Outline', icon: OutlineIcon },
   { key: 'speed', name: 'Speed', icon: Speed },
   { key: 'sound', name: 'Sound', icon: Sound },
   { key: 'look', name: 'Look', icon: Look },
@@ -38,7 +41,7 @@ export function tabsFor(m: MediaInfo | undefined): Tool[] {
   return ['replace', ...tabsOf(m)];
 }
 function tabsOf(m: MediaInfo): Tool[] {
-  if (m.text !== undefined) return ['text', 'color', 'look', 'effects'];
+  if (m.text !== undefined) return ['text', 'color', 'outline', 'look', 'effects'];
   if (m.solid !== undefined) return ['color', 'look', 'effects'];
   if (m.kind === 'image') return ['look', 'effects'];
   if (m.kind === 'audio') return ['speed', 'sound'];
@@ -62,19 +65,14 @@ export function TabBar() {
   const micOn = useStore((s) => s.micOn);
   const carrying = useStore((s) => s.carrying);
   // with several strips picked, only the tabs every one of them has are shown
-  const picked = multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
+  const here = useStore(selectionHere);
+  // the picked strip is not under the yellow line: nothing of it shows, so the tools of the project are offered instead
+  const picked = !here ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
   const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !((k === 'text' || k === 'replace') && picked.length > 1));
   const sig = picked.length === 0 ? 'project' : tabs.join() || 'none';
   const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig);
   const openSheet = (name: 'import' | 'help' | 'canvas' | 'settings' | 'export') => () => set({ sheet: sheet === name ? 'none' : name, drawer: null });
   // playing: nobody uses the tabs now, so the space shows how loud the sound is (and lights up red when it clips)
-  if (carrying) {
-    return (
-      <nav class="tabbar meter drop-note" aria-live="polite">
-        {carrying === 'strip' ? 'Let go over the preview to put it on a layer of its own' : 'Drop onto the timeline to put it at that spot'}
-      </nav>
-    );
-  }
   if (micOn) {
     return (
       <nav class={`tabbar meter ${cls}`} aria-label="Microphone level">
@@ -94,7 +92,7 @@ export function TabBar() {
   if (shown.project) {
     // nothing selected: the tools of the whole project (they rise over the timeline like any other tool)
     const items: { name: 'import' | 'help' | 'canvas' | 'settings' | 'export'; label: string; icon: preact.JSX.Element }[] = [
-      { name: 'import', label: 'Import', icon: <ImportIcon /> },
+      { name: 'import', label: 'Add', icon: <SquarePlus /> },
       { name: 'canvas', label: 'Canvas', icon: <i class="canvas-ico" aria-hidden="true" /> },
       { name: 'settings', label: 'Settings', icon: <Gear /> },
       { name: 'help', label: 'Help', icon: <Help /> },
@@ -179,8 +177,12 @@ function TextBox({ index, text }: { index: number; text: string }) {
 export function Drawer() {
   const tool = useStore((s) => s.drawer);
   const index = useStore((s) => s.selected);
-  const clip = useStore((s) => s.project.clips[s.selected]);
+  const clip = useStore((s) => clipAt(s, s.selected));
   const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
+  const playhead = useStore((s) => s.playhead);
+  const fps = useStore((s) => s.project.settings.fps);
+  const here = useStore(selectionHere);
+  const picks = useStore((s) => s.multi.length);
   const close = () => set({ drawer: null });
   // the outline slider follows the finger at once; the picture catches up and may lag behind, but the thumb never replays old positions
   const [ow, setOw] = useState<number | null>(null);
@@ -214,8 +216,12 @@ export function Drawer() {
   useEffect(() => {
     if (tool && clip && media && !ok.includes(tool)) set({ drawer: ok.find((k) => k !== 'replace') ?? ok[0] ?? null });
   });
+  // the yellow line left the strip: its picture is not on screen, so its tools are put away
+  useEffect(() => {
+    if (tool && !here) set({ drawer: null });
+  }, [here, tool]);
 
-  if (!shown || !clip || !media || !ok.includes(shown)) return null;
+  if (!shown || !clip || !media || !ok.includes(shown) || !here) return null;
   const tab = sw.shown ?? shown;
   const dur = clipDuration(clip);
   const pct = Math.round(clip.volume * 100);
@@ -229,39 +235,56 @@ export function Drawer() {
   const grade: Grade = clip.grade ?? NO_GRADE;
   const setGrade = (patch: Partial<Grade>) => {
     const g = { ...grade, ...patch };
-    updateClip(index, { grade: g.brightness || g.contrast || g.saturation || g.warmth ? g : undefined });
+    updateClip(index, { grade: g.brightness || g.contrast || g.saturation || g.warmth || g.hue ? g : undefined });
   };
   const fx: Fx = clip.fx ?? NO_FX;
   const setFx = (patch: Partial<Fx>) => {
     const f = { ...fx, ...patch };
     updateClip(index, { fx: isFx(f) ? f : undefined });
   };
+  const srcT = srcTime(clip, playhead);
+  const eps = sameKey(clip, fps);
+  /** the diamond at the end of a slider row: hollow, yellow when the yellow line sits on a key of this value; tapping adds or removes that key */
+  const kfButton = (name: KeyName, fallback: string) => {
+    if (picks > 0) return <span class="dval num">{fallback}</span>;
+    const on = hasKeyAt(clip.keys?.p?.[name], srcT, eps);
+    return (
+      <button class={`kfb ${on ? 'on' : ''}`} aria-pressed={on} aria-label={`${on ? 'Remove' : 'Add'} a keyframe for ${KEY_LABEL[name]}`} onClick={() => (engine.pause(), toggleValue(index, name))}>
+        <DiamondIcon size={22} on={on} />
+      </button>
+    );
+  };
   const fxRow = (label: string, key: keyof Fx, signed = false) =>
     row(
       label,
       `${Math.round(fx[key] * 100)}`,
       () => setFx({ [key]: 0 }),
-      <Slider label={label} value={Math.round(fx[key] * 100)} min={signed ? -100 : 0} max={100} step={1} fineStep={0.5} snaps={[0]} snapPx={12} valueText={`${Math.round(fx[key] * 100)}`} onChange={(v) => setFx({ [key]: Math.round(v) / 100 })} />,
+      <Slider label={label} value={Math.round(fx[key] * 1000) / 10} min={signed ? -100 : 0} max={100} step={1} fineStep={0.5} snaps={[0]} snapPx={12} valueText={`${Math.round(fx[key] * 100)}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => setFx({ [key]: Math.round(v * 10) / 1000 })} />,
+      key,
     );
   const opacity = Math.round((clip.opacity ?? 1) * 100);
   const textColor = media.textColor ?? '#ffffff';
   const outlineColor = media.textOutline ?? autoOutline(textColor);
   const outlineWidth = ow ?? media.textWidth ?? 14;
 
-  const row = (label: string, value: string, reset: () => void, slider: preact.JSX.Element) => (
+  const row = (label: string, value: string, reset: () => void, slider: preact.JSX.Element, key?: KeyName) => (
     <div class="drow">
       <ResetLabel label={label} onReset={reset} />
       {slider}
-      <span class="dval num">{value}</span>
+      {key ? kfButton(key, value) : <span class="dval num">{value}</span>}
     </div>
   );
-  const gradeRow = (label: string, key: keyof Grade) =>
-    row(
+  const gradeRow = (label: string, key: keyof Grade) => {
+    const v = Math.round((grade[key] ?? 0) * 1000) / 10;
+    const deg = key === 'hue';
+    return row(
       label,
-      `${Math.round(grade[key] * 100)}`,
+      `${v}`,
       () => setGrade({ [key]: 0 }),
-      <Slider label={label} value={Math.round(grade[key] * 100)} min={-100} max={100} step={1} fineStep={0.5} snaps={[0]} snapPx={12} valueText={`${Math.round(grade[key] * 100)}`} onChange={(v) => setGrade({ [key]: Math.round(v) / 100 })} />,
+      <Slider label={label} value={v} min={-100} max={100} step={1} fineStep={0.5} snaps={[0]} snapPx={12} valueText={`${v}`} toast={(x) => (deg ? `${Math.round(x * 1.8)}°` : `${Math.round(x * 10) / 10}`)} onChange={(x) => setGrade({ [key]: Math.round(x * 10) / 1000 })} />,
+      key as KeyName,
     );
+  };
 
   return (
     <>
@@ -277,7 +300,7 @@ export function Drawer() {
         {tab === 'text' && (
           <section>
             <TextBox key={clip.id} index={index} text={media.text ?? ''} />
-            <div class="chips" role="group" aria-label="Font">
+            <div class="chips center" role="group" aria-label="Font">
               {TEXT_FONTS.map((f) => (
                 <button key={f.key} class={`chip ${f.key === (media.textFont ?? 'sans') ? 'on' : ''}`} style={{ fontFamily: f.css, fontWeight: f.weight }} aria-pressed={f.key === (media.textFont ?? 'sans')} onClick={() => each((i) => void editText(i, { font: f.key }))}>
                   {f.name}
@@ -292,21 +315,22 @@ export function Drawer() {
             {media.solid !== undefined ? (
               <ColorRow label="Color" value={media.solid} onPick={(c) => each((i) => void setSolidColor(i, c))} />
             ) : (
-              <>
-                <div class="color-pair">
-                  <ColorRow title="Fill" label="Text fill color" value={textColor} onPick={(c) => each((i) => void editText(i, { color: c }))} />
-                  <ColorRow title="Outline" label="Outline color" value={outlineColor} onPick={(c) => each((i) => void editText(i, { outline: c }))} />
-                </div>
-                {row('Outline thickness', `${outlineWidth}`, () => each((i) => void editText(i, { width: 14 })), <Slider label="Outline thickness" value={outlineWidth} min={0} max={40} step={1} fineStep={0.5} snaps={[0, 14]} snapPx={10} valueText={`${outlineWidth}`} onChange={(v) => {
-                  const w = Math.round(v);
-                  const my = ++owSeq.current;
-                  setOw(w);
-                  void Promise.all(
-                    (targets().length > 1 ? targets() : [index]).map((i) => editText(i, { width: w })),
-                  ).then(() => owSeq.current === my && setOw(null));
-                }} />)}
-              </>
+              <ColorRow label="Text color" value={textColor} onPick={(c) => each((i) => void editText(i, { color: c }))} />
             )}
+          </section>
+        )}
+
+        {tab === 'outline' && (
+          <section>
+            {row('Thickness', `${outlineWidth}`, () => each((i) => void editText(i, { width: 14 })), <Slider label="Outline thickness" value={outlineWidth} min={0} max={40} step={1} fineStep={0.5} snaps={[0, 14]} snapPx={10} valueText={`${outlineWidth}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => {
+              const w = Math.round(v);
+              const my = ++owSeq.current;
+              setOw(w);
+              void Promise.all(
+                (targets().length > 1 ? targets() : [index]).map((i) => editText(i, { width: w })),
+              ).then(() => owSeq.current === my && setOw(null));
+            }} />)}
+            <ColorRow label="Outline color" value={outlineColor} onPick={(c) => each((i) => void editText(i, { outline: c }))} />
           </section>
         )}
 
@@ -334,8 +358,8 @@ export function Drawer() {
               {pct === 0 ? <Mute /> : <Sound />}
             </button>
             <ResetLabel label="Volume" onReset={() => setVol(100)} />
-            <Slider label="Volume" value={pct} min={0} max={400} step={1} fineStep={0.5} snaps={[0, 100, 200, 300, 400]} snapPx={14} valueText={pct === 0 ? 'muted' : `${pct} percent`} onChange={setVol} />
-            <span class="num dval">{pct === 0 ? 'Muted' : `${pct}%`}</span>
+            <Slider label="Volume" value={Math.round(clip.volume * 1000) / 10} min={0} max={400} step={1} fineStep={0.5} snaps={[0, 100, 200, 300, 400]} snapPx={14} valueText={pct === 0 ? 'muted' : `${pct} percent`} toast={(v) => (v <= 0 ? 'Muted' : `${Math.round(v * 10) / 10}%`)} onChange={setVol} />
+            {kfButton('volume', pct === 0 ? 'Muted' : `${pct}%`)}
           </section>
         )}
 
@@ -353,11 +377,12 @@ export function Drawer() {
 
         {tab === 'look' && (
           <section>
-            {row('Opacity', `${opacity}%`, () => updateClip(index, { opacity: undefined }), <Slider label="Opacity" value={opacity} min={0} max={100} step={1} fineStep={0.5} snaps={[100]} snapPx={14} valueText={`${opacity} percent`} onChange={(v) => updateClip(index, { opacity: v >= 99.5 ? undefined : Math.max(0, v) / 100 })} />)}
+            {row('Opacity', `${opacity}%`, () => updateClip(index, { opacity: undefined }), <Slider label="Opacity" value={Math.round((clip.opacity ?? 1) * 1000) / 10} min={0} max={100} step={1} fineStep={0.5} snaps={[100]} snapPx={14} valueText={`${opacity} percent`} toast={(v) => `${Math.round(v * 10) / 10}%`} onChange={(v) => updateClip(index, { opacity: v >= 99.95 ? undefined : Math.max(0, v) / 100 })} />, 'opacity')}
             {gradeRow('Brightness', 'brightness')}
             {gradeRow('Contrast', 'contrast')}
             {gradeRow('Color', 'saturation')}
             {gradeRow('Warmth', 'warmth')}
+            {gradeRow('Hue', 'hue')}
             <p class="hint">Tap a name to reset that slider.</p>
           </section>
         )}

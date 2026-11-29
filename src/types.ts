@@ -37,6 +37,8 @@ export interface Grade {
   contrast: number;
   saturation: number;
   warmth: number;
+  /** turn of the colors around the color wheel, -1..1 = -180..180 degrees (missing = 0) */
+  hue?: number;
 }
 
 /** picture effects, 0 = off (and not computed at all); vignette, emboss and color split run -1..1 (the sign flips the light, or the split to the other axis), the others 0..1 */
@@ -54,6 +56,24 @@ export interface Crop {
   t: number;
   r: number;
   b: number;
+}
+
+/** one animated number: `t` is a time in the source file (seconds), so the key stays on its moment when the strip is moved, trimmed or sped up */
+export interface Key {
+  t: number;
+  v: number;
+}
+/** placement and crop saved together */
+export interface XfKey {
+  t: number;
+  view: View;
+  crop: Crop;
+}
+export type KeyName = 'volume' | 'opacity' | 'brightness' | 'contrast' | 'saturation' | 'warmth' | 'hue' | 'vignette' | 'blur' | 'sharpen' | 'pixelate' | 'chroma' | 'emboss';
+/** the keyframes of a clip: between keys values ease in and out; before the first and after the last key they hold */
+export interface Keys {
+  xf?: XfKey[];
+  p?: Partial<Record<KeyName, Key[]>>;
 }
 
 export interface Clip {
@@ -78,6 +98,8 @@ export interface Clip {
   fx?: Fx;
   /** the part of each side that is cut off, 0..1 of the picture's size */
   crop?: Crop;
+  /** animated values (missing = nothing is animated) */
+  keys?: Keys;
   /** lane: higher lanes are drawn on top; audio clips live on lane -1 and below */
   track: number;
 }

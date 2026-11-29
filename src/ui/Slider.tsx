@@ -1,6 +1,7 @@
 import { useRef, useState } from 'preact/hooks';
 import { haptic } from '../haptic.ts';
-import { endFine, startFine } from '../hud.ts';
+import { engine } from '../engine.ts';
+import { endFine, fineValue, hold, release as releaseHud, startFine } from '../hud.ts';
 
 const HOLD_MS = 900; // as long as on the preview: too easy to trigger by accident otherwise
 const JITTER = 10;
@@ -27,6 +28,8 @@ export interface SliderProps {
   log?: boolean;
   label: string;
   valueText?: string;
+  /** the value as shown in the capsule above the finger while the slider is being moved ("45%"); without it nothing is shown */
+  toast?: (v: number) => string;
 }
 
 /**
@@ -67,6 +70,8 @@ export function Slider(p: SliderProps) {
     // entering a snap value (not in fine mode) ticks once
     if (!drag.current?.fine && latest.current.snaps?.includes(v)) haptic(6);
     latest.current.onChange(v);
+    const t = latest.current.toast?.(v);
+    if (t !== undefined && drag.current) (drag.current.fine ? fineValue(t) : hold(t));
   };
 
   const latest = useRef(p);
@@ -82,6 +87,8 @@ export function Slider(p: SliderProps) {
       d.anchorF = toFrac(latest.current.value);
       setFine(true);
       startFine();
+      const t = latest.current.toast?.(latest.current.value);
+      if (t !== undefined) fineValue(t);
       haptic(14);
     }, HOLD_MS);
   };
@@ -89,6 +96,7 @@ export function Slider(p: SliderProps) {
   const down = (e: PointerEvent) => {
     e.preventDefault();
     if (drag.current) clearTimeout(drag.current.timer); // a stale drag (lost finger) is dropped
+    engine.holding = true; // the picture is drawn small while the slider moves; the full-size one comes when the finger lets go
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const r = track.current!.getBoundingClientRect();
     const f0 = toFrac(p.value);
@@ -118,6 +126,8 @@ export function Slider(p: SliderProps) {
     drag.current = null;
     setFine(false);
     endFine();
+    releaseHud();
+    engine.letGo();
   };
   const key = (e: KeyboardEvent) => {
     const step = p.step ?? 1;

@@ -4,9 +4,11 @@ import { ASPECT_VALUE, IDENTITY_VIEW, baseScale, fillZoom, nearestAspect, normAn
 import { autoOutline, renderSolid, renderText } from './text.ts';
 import { IMAGE_MAX_SECONDS, decodeImage, dropAllMedia, dropMedia, isAudioFile, isImageFile, probeAudio, mediaBlob, newId, probeImage, probeVideo, registerMedia, setPhotoPreviewPx, UnsupportedMediaError } from './media.ts';
 import { setAwakeMode } from './wake.ts';
+import { isIOS } from './install.ts';
 import { computePeaks } from './wave.ts';
 import { onProxyProgress, onProxyWork, queueProxy, setProxyOrder } from './proxy.ts';
 import { clearSaved, loadSaved, requestPersistence, saveMedia, saveProject } from './persist.ts';
+import { applyPatch, resolveClip, sameKey, splitKeys, srcTime, toggleValueKey, toggleXfKey, clean as cleanKeys } from './keys.ts';
 import { activeAt, clipDuration, clipEnd, endOfTrack, overwriteOverlaps, freeTrack, laneRemovable, optimizeLanes, removeLane as removeLaneFrom, resolveOverlaps, settleAt, MAX_SPEED, MIN_CLIP, MIN_SPEED, removeGap as removeGapFrom, stackTracks, totalOf, type Gap } from './timeline.ts';
 import { DEFAULT_SETTINGS, emptyProject, type Clip, type ExportSettings, type MediaInfo, type Project, type View } from './types.ts';
 
@@ -291,9 +293,12 @@ export function updateClip(index: number, patch: Partial<Clip>): void {
   const all = id !== undefined && state.multi.includes(id) && Object.keys(patch).every((k) => SHARED.includes(k as keyof Clip));
   const touched = state.project.clips.filter((c, i) => (all ? state.multi.includes(c.id) : i === index)).map((c) => c.id);
   const timing = 'speed' in patch || 'start' in patch || 'end' in patch || 'at' in patch;
+  const fps = state.project.settings.fps;
+  const ph = state.playhead;
   edit(
     (p) => {
-      const next = p.clips.map((c, i) => ((all ? state.multi.includes(c.id) : i === index) ? { ...c, ...patch } : c));
+      // animated values take the change as a key at the yellow line (see keys.ts); everything else is written as it is
+      const next = p.clips.map((c, i) => ((all ? state.multi.includes(c.id) : i === index) ? applyPatch(c, patch, srcTime(c, ph), sameKey(c, fps)) : c));
       // a strip that grows (slower speed, longer trim) into its neighbour goes to the next lane out, pushing what it lands on
       return { ...p, clips: timing ? resolveOverlaps(next, touched) : next };
     },
@@ -301,11 +306,46 @@ export function updateClip(index: number, patch: Partial<Clip>): void {
   );
 }
 
+/** the clip as it looks at the yellow line (animated values worked out); the same object when nothing is animated */
+export const clipAt = (s: State, i: number): Clip | undefined => {
+  const c = s.project.clips[i];
+  return c && c.keys ? resolveClip(c, s.playhead) : c;
+};
+
+/** whether a picked strip is under the yellow line; when none is, it stays picked but its box and tools are put away (there is nothing to see or change there) */
+export const selectionHere = (s: State): boolean => {
+  const ids = s.multi.length > 0 ? s.multi : [s.project.clips[s.selected]?.id];
+  return s.project.clips.some((c) => ids.includes(c.id) && s.playhead >= c.at - 1e-9 && s.playhead < clipEnd(c) - 1e-9);
+};
+
+/** whether the yellow line is inside the clip (keys can only be set there) */
+export const insideClip = (c: Clip, t: number): boolean => t >= c.at - 1e-6 && t <= clipEnd(c) + 1e-6;
+
+/** adds a key for the placement and crop at the yellow line, or removes the one that is there */
+export function toggleXf(index: number): void {
+  const c = state.project.clips[index];
+  if (!c || !insideClip(c, state.playhead)) return;
+  const t = srcTime(c, state.playhead);
+  const eps = sameKey(c, state.project.settings.fps);
+  edit((p) => ({ ...p, clips: p.clips.map((x, i) => (i === index ? toggleXfKey(x, t, eps) : x)) }));
+}
+
+/** adds a key for one value at the yellow line (the value it has there), or removes the key that is there */
+export function toggleValue(index: number, name: import('./types.ts').KeyName): void {
+  const c = state.project.clips[index];
+  if (!c || !insideClip(c, state.playhead)) return;
+  const t = srcTime(c, state.playhead);
+  const eps = sameKey(c, state.project.settings.fps);
+  edit((p) => ({ ...p, clips: p.clips.map((x, i) => (i === index ? toggleValueKey(x, name, t, eps) : x)) }));
+}
+
 /** Places several strips on the canvas at once (a group transform), as one undo step. */
 export function setViews(entries: [number, View][]): void {
   if (entries.length === 0) return;
   const byId = new Map(entries.map(([i, v]) => [state.project.clips[i]?.id, v] as const));
-  edit((p) => ({ ...p, clips: p.clips.map((c) => (byId.has(c.id) ? { ...c, view: byId.get(c.id)! } : c)) }), { key: `views:${[...byId.keys()].join()}` });
+  const fps = state.project.settings.fps;
+  const ph = state.playhead;
+  edit((p) => ({ ...p, clips: p.clips.map((c) => (byId.has(c.id) ? applyPatch(c, { view: byId.get(c.id)! }, srcTime(c, ph), sameKey(c, fps)) : c)) }), { key: `views:${[...byId.keys()].join()}` });
 }
 
 export function setSpeed(index: number, speed: number): void {
@@ -354,6 +394,24 @@ export function moveClipTo(index: number, at: number, track: number): void {
 export function deselect(): void {
   if (state.selected < 0 && !state.gap && !state.drawer && state.multi.length === 0) return;
   set({ selected: -1, multi: [], gap: null, handles: false, boxMode: false, drawer: null });
+}
+
+/** Puts strips at one time, each on a layer of its own (pictures from lane 0 up, sounds from lane -1 down): what letting strips go over the preview does. */
+export function stackClips(ids: string[], at: number): void {
+  const cs = state.project.clips;
+  const group = ids.map((id) => cs.find((c) => c.id === id)).filter((c): c is Clip => !!c);
+  if (group.length === 0) return;
+  const rest = cs.filter((c) => !ids.includes(c.id));
+  const assign = new Map<string, number>();
+  for (const base of [0, -1]) {
+    const part = group.filter((c) => (state.project.media[c.mediaId]?.kind === 'audio') === (base === -1));
+    if (part.length === 0) continue;
+    const tracks = stackTracks(rest, part.map((c) => ({ at, dur: clipDuration(c) })), base);
+    part.forEach((c, k) => assign.set(c.id, tracks[k]!));
+  }
+  edit((p) => ({ ...p, clips: overwriteOverlaps(p.clips.map((c) => (assign.has(c.id) ? { ...c, at, track: assign.get(c.id)! } : c)), ids, newId) }), { key: 'stage' });
+  const last = state.project.clips.findIndex((c) => c.id === ids[ids.length - 1]);
+  if (last >= 0) set({ selected: last });
 }
 
 /** Moves every picked strip by the same time and lane distance as the dragged one. */
@@ -623,9 +681,10 @@ export function splitAtPlayhead(): boolean {
     clips: p.clips.flatMap((c) => {
       const cut = cuts.get(c.id);
       if (cut === undefined) return [c];
-      const second = { ...c, id: newId(), start: cut, at: playhead };
+      const [kl, kr] = splitKeys(c, cut);
+      const second = cleanKeys({ ...c, id: newId(), start: cut, at: playhead, keys: kr });
       if (single) secondId = second.id;
-      return [{ ...c, end: cut }, second];
+      return [cleanKeys({ ...c, end: cut, keys: kl }), second];
     }),
   }));
   if (single) set({ selected: state.project.clips.findIndex((c) => c.id === secondId) });
@@ -1015,6 +1074,9 @@ export async function pasteFromEvent(dt: DataTransfer | null, mode: AddMode = 't
 
 /** Pastes what is on the clipboard: a picture, video or sound becomes media, plain text becomes a text clip. */
 export async function pasteClipboard(mode: AddMode, toTray = false): Promise<void> {
+  // an iPhone's clipboard button hands over at most the first copied file and shows its own Paste bubble first, which only gets in the way:
+  // it goes straight to the paste box, where a real paste brings every copied file
+  if (isIOS) return void set({ pasteCatch: true });
   try {
     if (navigator.clipboard?.read) {
       const items = await navigator.clipboard.read();
