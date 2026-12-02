@@ -211,7 +211,15 @@ export function freeTrack(others: Clip[], at: number, dur: number, track: number
  * lanes counting out from `base` (up when base >= 0, down below it) where every file finds its lane free.
  */
 export function stackTracks(others: Clip[], items: { at: number; dur: number }[], base: number): number[] {
-  const dir = base >= 0 ? 1 : -1;
+  if (base < 0) {
+    // sounds: the lowest lane in use that is free for the whole group, otherwise one step up at a time; when nothing fits, new lanes under everything
+    const lo = others.length ? others.reduce((m, c) => Math.min(m, c.track), Infinity) : 0;
+    const hi = others.length ? others.reduce((m, c) => Math.max(m, c.track), -Infinity) : 0;
+    const free = (start: number) => items.every((it, k) => !others.some((o) => o.track === start + k && it.at < clipEnd(o) - 1e-6 && o.at < it.at + it.dur - 1e-6));
+    for (let s = lo; s + items.length - 1 <= hi; s++) if (free(s)) return items.map((_, k) => s + k);
+    return items.map((_, k) => lo - 1 - k);
+  }
+  const dir = 1;
   const fits = (start: number) => items.every((it, k) => !others.some((o) => o.track === start + dir * k && it.at < clipEnd(o) - 1e-6 && o.at < it.at + it.dur - 1e-6));
   let s = base;
   for (let i = 0; i < 400 && !fits(s); i++) s += dir;
@@ -223,7 +231,7 @@ export function stackTracks(others: Clip[], items: { at: number; dur: number }[]
  * rounding to hundredths leaves a sliver) sits flush against it instead of overlapping by a sliver.
  * Returns the exact start, or null when nothing is that close.
  */
-export function settleAt(others: Clip[], at: number, dur: number, track: number): number | null {
+export function settleAt(others: Clip[], at: number, dur: number, track: number, min = 0): number | null {
   const near = 0.012;
   let best: number | null = null;
   let d = near;
@@ -231,7 +239,7 @@ export function settleAt(others: Clip[], at: number, dur: number, track: number)
     if (o.track !== track) continue;
     for (const cand of [clipEnd(o), o.at - dur]) {
       const dd = Math.abs(at - cand);
-      if (dd <= d && cand >= 0) (d = dd), (best = cand);
+      if (dd <= d && cand >= min) (d = dd), (best = cand);
     }
   }
   return best;

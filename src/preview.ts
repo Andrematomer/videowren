@@ -1,6 +1,6 @@
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { bakedAudio, keyOf } from './bake.ts';
-import { drawLayer } from './layers.ts';
+import { applyAdjustment, drawLayer } from './layers.ts';
 import { neverLoud, resolveClip, volumeAtTime } from './keys.ts';
 import { activeAt, clipEnd, sourceAt, totalOf } from './timeline.ts';
 import type { Clip, Crop, Project, View } from './types.ts';
@@ -82,7 +82,7 @@ export class PreviewEngine {
   liveMany: Map<number, View> | null = null;
   isolate = false;
   /** the split view while an edge of a strip is trimmed: the frame at the fixed edge (a snapshot) next to the live one */
-  split: { liveSide: 'left' | 'right'; still: HTMLCanvasElement | null; labels: [string, string] } | null = null;
+  split: { liveSide: 'left' | 'right'; still: HTMLCanvasElement | null; labels: [string, string]; both?: [HTMLCanvasElement, HTMLCanvasElement] } | null = null;
   private splitLabels: [string, string] = ['', ''];
   private splitBusy = false;
   private fromSplit = false;
@@ -231,6 +231,8 @@ export class PreviewEngine {
       if (document.hidden) {
         this.pause();
         void this.actx?.suspend().catch(() => {});
+        this.hideFromLockScreen();
+        window.setTimeout(() => this.hideFromLockScreen(), 400);
       } else {
         this.wakeAudio();
         requestAnimationFrame(() => this.draw());
@@ -277,6 +279,7 @@ export class PreviewEngine {
     if (!ms) return;
     try {
       ms.metadata = null;
+      ms.playbackState = 'none';
       for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack', 'seekto', 'stop'] as MediaSessionAction[]) ms.setActionHandler(a, null);
     } catch {
       /* some actions are not known to this browser */
@@ -329,7 +332,7 @@ export class PreviewEngine {
   /** the clip that is on screen on top right now (what a finger on the preview moves) */
   currentIndex(): number {
     const clips = this.deps.getProject().clips;
-    const shown = activeAt(clips, this.tl).filter((i) => this.deps.getProject().media[clips[i]!.mediaId]?.kind !== 'audio');
+    const shown = activeAt(clips, this.tl).filter((i) => (this.deps.getProject().media[clips[i]!.mediaId]?.kind !== 'audio' && !this.deps.getProject().media[clips[i]!.mediaId]?.adjust));
     return shown.length ? shown[shown.length - 1]! : -1;
   }
 
@@ -361,6 +364,10 @@ export class PreviewEngine {
       const o = { outW: canvas.width, outH: canvas.height, view: this.liveMany?.get(i) ?? (this.live && this.live.index === i ? this.live.view : clip.view), keepBackground: true };
       // effects are off while a picture is being moved, turned or cropped, and come back on release
       const look = { opacity: clip.opacity, grade: clip.grade, fx: clip.fx, crop: this.cropLive && this.cropLive.index === i ? this.cropLive.crop : clip.crop };
+      if (media.adjust) {
+        applyAdjustment(ctx, canvas.width, canvas.height, look);
+        continue;
+      }
       const faint = this.ghost && this.cropLive?.index === i ? { ...look, crop: undefined, opacity: (look.opacity ?? 1) * 0.35 } : null;
       if (media.kind !== 'image' && this.deps.isBuilding(clip.mediaId)) {
         // the latest frame that was made stays on screen (also while the position moves: it is replaced when the new one is ready);
@@ -440,8 +447,8 @@ export class PreviewEngine {
     ctx.fillRect(0, 0, W, H);
     const gap = Math.max(4, W * 0.006);
     const pw = (W - gap) / 2;
-    const left = sp.liveSide === 'left' ? snap : sp.still;
-    const right = sp.liveSide === 'left' ? sp.still : snap;
+    const left = sp.both ? sp.both[0] : sp.liveSide === 'left' ? snap : sp.still;
+    const right = sp.both ? sp.both[1] : sp.liveSide === 'left' ? sp.still : snap;
     // each half is the picture as large as it fits into its half of the area
     const k = Math.min(pw / c.width, H / c.height);
     const dw = c.width * k;
@@ -492,10 +499,61 @@ export class PreviewEngine {
     this.pendingScrub = null;
     this.scrubSource(p?.index ?? index, p?.t ?? liveT, false);
   }
+  // the picture of a strip is slid inside it: the first and the last frame both follow the finger. One video element does both lookups,
+  // so they take turns (the newest position always wins), and the picture is composed when the pair is complete
+  private slipTarget: { index: number; a: number; b: number } | null = null;
+  private slipping = false;
+  slipTo(index: number, a: number, b: number): void {
+    this.isolate = true;
+    this.token++;
+    cancelAnimationFrame(this.raf);
+    this.stopPlaying();
+    if (!this.split) this.split = { liveSide: 'left', still: null, labels: ['', ''] };
+    this.slipTarget = { index, a, b };
+    if (!this.slipping) void this.pumpSlip();
+  }
+  private async pumpSlip(): Promise<void> {
+    this.slipping = true;
+    try {
+      while (this.slipTarget && this.isolate) {
+        const tg = this.slipTarget;
+        this.slipTarget = null;
+        const clips = this.deps.getProject().clips;
+        const clip = clips[tg.index];
+        const c = this.canvas;
+        if (!clip || !c || !this.isVideo(clip)) continue;
+        const keep = new Set(activeAt(clips, this.tl).map((i) => clips[i]!.id));
+        keep.add(clip.id);
+        const pl = this.assign(clip, keep);
+        if (!pl) continue;
+        this.splitBusy = true;
+        const grab = async (t: number, old?: HTMLCanvasElement): Promise<HTMLCanvasElement> => {
+          this.scrub = { index: tg.index, t };
+          await this.seekPlayer(pl, Math.max(0, t));
+          this.draw();
+          const o = old ?? document.createElement('canvas');
+          o.width = c.width;
+          o.height = c.height;
+          o.getContext('2d')!.drawImage(c, 0, 0);
+          return o;
+        };
+        const A = await grab(tg.a, this.split?.both?.[0]);
+        const B = await grab(tg.b, this.split?.both?.[1]);
+        this.splitBusy = false;
+        if (!this.isolate || !this.split) break;
+        this.split.both = [A, B];
+        this.composeSplit();
+      }
+    } finally {
+      this.slipping = false;
+      this.splitBusy = false;
+    }
+  }
   setSplitLabels(a: string, b: string): void {
     this.splitLabels = [a, b];
   }
   endSplit(): void {
+    this.slipTarget = null;
     this.hideOverlay();
     this.isolate = false;
     this.split = null;

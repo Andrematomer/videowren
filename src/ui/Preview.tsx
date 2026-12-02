@@ -3,12 +3,18 @@ import { engine } from '../engine.ts';
 import { endFine as hudEndFine, hide, hold, release as releaseHud, say, startFine } from '../hud.ts';
 import { type Rect, baseScale, clampView, fitSegment, shownBox, tapCell, clampZoom, dragView, fitZoom, normAngle, outputSize, pinchView, snapEightCropped, snapView, snapViewCropped, type Pt } from '../geometry.ts';
 import { resolveClip } from '../keys.ts';
-import { DOUBLE_MS, clipAt, selectionHere, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
+import { DOUBLE_MS, editText, clipAt, selectionHere, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
 import { localPoint } from '../turn.ts';
 import { activeAt, fmtTime, totalOf } from '../timeline.ts';
 import type { Clip, Crop, View } from '../types.ts';
 import { Pause, Play } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
+import { TEXT_FONTS } from '../text.ts';
+
+/** the text field over a text (set by TextEditor): lets a tap on the picture open the keyboard inside that same touch, which iOS insists on */
+let focusText: (() => void) | null = null;
+let blurText: (() => void) | null = null;
+let textFocused: (() => boolean) | null = null;
 
 export function Preview() {
   const project = useStore((s) => s.project);
@@ -98,6 +104,7 @@ export function Preview() {
         <canvas ref={canvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} />
         {box.w > 0 && <Gestures boxW={box.w} boxH={box.h} />}
         {box.w > 0 && clip && media && here && <TransformBox boxW={box.w} boxH={box.h} />}
+        {box.w > 0 && clip && media && here && media.text !== undefined && <TextEditor boxW={box.w} boxH={box.h} />}
         {box.w > 0 && <GroupBox boxW={box.w} boxH={box.h} />}
         {busy && <div class="overlay-note">{busy}</div>}
         {box.w > 0 && <BuildPies boxW={box.w} boxH={box.h} />}
@@ -208,7 +215,11 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
   const groupMembers = (): number[] => {
     const st = getState();
     if (st.multi.length === 0) return [];
-    return activeAt(st.project.clips, st.playhead).filter((i) => st.multi.includes(clipAt(st, i)!.id) && st.project.media[clipAt(st, i)!.mediaId]?.kind !== 'audio');
+    return activeAt(st.project.clips, st.playhead).filter((i) => {
+      const k = clipAt(st, i)!;
+      const m = st.project.media[k.mediaId];
+      return st.multi.includes(k.id) && m?.kind !== 'audio' && !m?.adjust;
+    });
   };
   const fine = useRef(false);
   // edit mode: the box stays where it is and the picture moves inside it, so the crop follows
@@ -275,7 +286,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       if (skip.includes(i)) continue;
       const c = clipAt(st, i)!;
       const m = st.project.media[c.mediaId];
-      if (!m || m.kind === 'audio') continue;
+      if (!m || (m.kind === 'audio' || m.adjust)) continue;
       const r = shownBox(c.view, inkCrop(c, m), m.width, m.height, W, H);
       xs.push(r.x, r.x + r.w / 2, r.x + r.w);
       ys.push(r.y, r.y + r.h / 2, r.y + r.h);
@@ -302,7 +313,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const gm = groupMembers();
     groupBase.current = gm.length ? gm.map((i) => ({ i, v: groupLive.current?.find(([j]) => j === i)?.[1] ?? clipAt(getState(), i)!.view })) : null;
     arm.current = new Map(pts.current);
-    if (!editRegion.current && getState().handles && getState().multi.length === 0 && c.media.solid === undefined && c.media.kind !== 'audio') {
+    if (!editRegion.current && getState().handles && getState().multi.length === 0 && c.media.solid === undefined && c.media.text === undefined && c.media.kind !== 'audio' && !c.media.adjust) {
       const k = inkCrop(c.clip, c.media) ?? { l: 0, t: 0, r: 0, b: 0 };
       const { boxW: W, boxH: H } = sizes.current;
       const sc = baseScale(c.media.width, c.media.height, W, H) * c.clip.view.zoom;
@@ -405,7 +416,8 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const { boxW: W, boxH: H } = sizes.current;
     const idx = getState().selected;
     const inset = c.media.solid === undefined ? c.media.textBox : undefined;
-    const r = fitSegment(from, inkCrop(c.clip, c.media), inset, c.media.width, c.media.height, W, H, T, 'fill');
+    const isText = c.media.text !== undefined;
+    const r = fitSegment(from, inkCrop(c.clip, c.media), inset, c.media.width, c.media.height, W, H, T, isText ? 'fit' : 'fill');
     const base = inset ?? { l: 0, t: 0, r: 0, b: 0 };
     const rc = r.crop ?? base;
     const plain = rc.l === base.l && rc.t === base.t && rc.r === base.r && rc.b === base.b;
@@ -426,7 +438,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       engine.cropLive = null;
       updateClip(idx, { view: r.view, crop: plain ? undefined : rc });
       engine.draw();
-      say(`${T.w < W - 0.5 && T.h < H - 0.5 ? 'Quarter' : 'Half'} · fill`);
+      say(`${T.w < W - 0.5 && T.h < H - 0.5 ? 'Quarter' : 'Half'} · ${isText ? 'fit' : 'fill'}`);
     };
     requestAnimationFrame(tick);
   };
@@ -451,6 +463,10 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       if (e.touches.length === 0 && pts.current.size > 0) flush();
     };
     const hide = () => flush();
+    const three = (e: TouchEvent) => {
+      if (e.touches.length >= 3) e.preventDefault(); // keeps the system's own three-finger gestures off the picture
+    };
+    window.addEventListener('touchstart', three, { passive: false });
     window.addEventListener('pointerup', lost);
     window.addEventListener('pointercancel', lost);
     window.addEventListener('touchend', touchEnd);
@@ -458,6 +474,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     window.addEventListener('blur', hide);
     document.addEventListener('visibilitychange', hide);
     return () => {
+      window.removeEventListener('touchstart', three);
       window.removeEventListener('pointerup', lost);
       window.removeEventListener('pointercancel', lost);
       window.removeEventListener('touchend', touchEnd);
@@ -486,7 +503,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     for (const i of [...visible].reverse()) {
       const c = clipAt(st0, i)!;
       const m = st0.project.media[c.mediaId];
-      if (!m || m.kind === 'audio') continue;
+      if (!m || (m.kind === 'audio' || m.adjust)) continue;
       const inset = m.textBox ?? { l: 0, t: 0, r: 0, b: 0 };
       const cr = c.crop ?? { l: 0, t: 0, r: 0, b: 0 };
       const k = m.solid !== undefined ? cr : { l: Math.max(cr.l, inset.l), t: Math.max(cr.t, inset.t), r: Math.max(cr.r, inset.r), b: Math.max(cr.b, inset.b) };
@@ -511,6 +528,13 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     if (i < 0) return deselect();
     if (st0.multi.length > 0) return toggleMulti(i);
     if (i !== st0.selected) return void (selectClip(i, { keepPlayhead: true }), zoomToStrip(i));
+    const m0 = clipAt(st0, i) && st0.project.media[clipAt(st0, i)!.mediaId];
+    if (m0 && m0.text !== undefined) {
+      // a text: a tap on it opens the keyboard (edit mode); with the keyboard open, a tap closes it again
+      if (!st0.handles) return void (set({ handles: true }), focusText?.());
+      if (textFocused?.()) return void (blurText?.(), set({ handles: false }));
+      return void focusText?.();
+    }
     // tapping the picked picture again switches between select mode and edit mode (the strip in the timeline does the same)
     set({ handles: !st0.handles });
   };
@@ -559,7 +583,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     for (const i of activeAt(st.project.clips, st.playhead)) {
       const c = clipAt(st, i)!;
       const m = st.project.media[c.mediaId];
-      if (!m || m.kind === 'audio') continue;
+      if (!m || (m.kind === 'audio' || m.adjust)) continue;
       // what counts is the part that shows (cropped, letters only for a text), not the whole picture behind it
       const r = shownBox(c.view, inkCrop(c, m), m.width, m.height, W, H);
       const x0 = r.x - W / 2;
@@ -587,8 +611,21 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     }
   };
 
+  /** the selection a touch took over from (a second finger arriving before anything moved means pinching, so the earlier pick is given back) */
+  const switchBack = useRef<number | null>(null);
   const down = (e: PointerEvent) => {
     e.preventDefault();
+    // a third finger does nothing: two fingers pinch and twist, more are ignored (they are not tracked, so they cannot disturb the gesture)
+    if (pts.current.size >= 2 && !pts.current.has(e.pointerId)) return;
+    if (!e.isPrimary && switchBack.current !== null) {
+      // two fingers: a pinch or twist belongs to the picked picture, wherever the fingers are (the first finger may have landed on another one)
+      if (!tap.current?.moved && getState().selected !== switchBack.current && getState().project.clips[switchBack.current]) {
+        selectClip(switchBack.current, { keepPlayhead: true });
+        live.current = null;
+      }
+      switchBack.current = null;
+      autoPicked.current = false;
+    }
     // the first finger of a gesture: anything still remembered from before is a lost finger
     if (e.isPrimary && pts.current.size > 0) flush();
     // work on the clip that is on screen (playback may have moved on from the selected one)
@@ -608,6 +645,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     engine.pause();
     // nothing is selected: the picture under the finger is picked, and it is the one that moves (a tap that only selects is not a mode swap)
     autoPicked.current = reselected;
+    if (e.isPrimary) switchBack.current = null;
     if (e.isPrimary && selBefore < 0 && st0.multi.length === 0) {
       const h0 = hitAt(e.clientX, e.clientY);
       if (h0 >= 0) {
@@ -622,6 +660,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       const hits = hitsAt(e.clientX, e.clientY);
       const pick = hits.length === 0 || hits.includes(getState().selected) ? -1 : hits[0]!;
       if (pick >= 0) {
+        switchBack.current = selBefore;
         selectClip(pick, { keepPlayhead: true });
         zoomToStrip(pick);
         autoPicked.current = true;
@@ -1013,7 +1052,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const i = st.selected;
     const clip = clipAt(st, i);
     const media = clip && st.project.media[clip.mediaId];
-    if (!clip || !media || media.kind === 'audio') return;
+    if (!clip || !media || (media.kind === 'audio' || media.adjust)) return;
     if (st.handles && !fitOnly) {
       // edit mode: a double tap gives the cut-off parts back and puts the picture at its start position
       resetTransform(i);
@@ -1023,6 +1062,14 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     // the box a person sees hugs the letters of a text, so fit and fill use that box, not the whole picture with its margins
     const inset = media.textBox;
     const sc = clip.crop;
+    if (media.text !== undefined) {
+      // a text has nothing to cut off, so it only ever fits (turned to the nearest quarter turn)
+      const r = fitSegment(clip.view, inkCrop(clip, media), inset, media.width, media.height, W, H, target, 'fit');
+      glide([[i, clip.view, r.view]], () => updateClip(i, { view: r.view }));
+      showBadge('Fit');
+      window.setTimeout(() => !fine.current && showBadge(''), 700);
+      return;
+    }
     const crop = media.solid !== undefined || !inset ? sc : { l: Math.max(sc?.l ?? 0, inset.l), t: Math.max(sc?.t ?? 0, inset.t), r: Math.max(sc?.r ?? 0, inset.r), b: Math.max(sc?.b ?? 0, inset.b) };
     const v = clampView(snapEightCropped(clip.view, crop, media.width, media.height, W, H), { sw: media.width, sh: media.height, W, H });
     glide([[i, clip.view, v]], () => updateClip(i, { view: v }));
@@ -1071,6 +1118,100 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
   );
 }
 
+/**
+ * Typing a text right on the picture: an invisible text field lies over the letters (same font, size and turn), so the caret and the
+ * selection sit where the letters are, while the real picture is drawn again a moment after each key. It is always there for a picked text
+ * (hidden in select mode) so a tap can focus it at once, which is the only way the phone's keyboard opens.
+ */
+function TextEditor({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
+  const clip = useStore((s) => clipAt(s, s.selected));
+  const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
+  const editing = useStore((s) => s.handles && s.multi.length === 0);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const timer = useRef(0);
+  const [v, setV] = useState(media?.text ?? '');
+  const [live, setLive] = useState<View | null>(null);
+  const id = clip?.id;
+  const text = media?.text ?? '';
+  // follows a drag or a slide into place
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const l = engine.live;
+      const nv = l && l.index === getState().selected ? l.view : (engine.liveMany?.get(getState().selected) ?? null);
+      setLive((p) => (p === nv || (p && nv && p.x === nv.x && p.y === nv.y && p.zoom === nv.zoom && p.rot === nv.rot) ? p : nv));
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  // undo, redo or a restyle changed the text from outside
+  useEffect(() => {
+    if (document.activeElement !== ta.current) setV(text);
+  }, [text, id]);
+  useEffect(() => {
+    focusText = () => {
+      const el = ta.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const n = el.value.length;
+      el.setSelectionRange(n, n);
+    };
+    blurText = () => ta.current?.blur();
+    textFocused = () => document.activeElement === ta.current;
+    return () => {
+      focusText = blurText = null;
+      textFocused = null;
+    };
+  }, []);
+  // a new text ("Text") is ready to be typed over
+  useEffect(() => {
+    const el = ta.current;
+    if (!el || !editing || text !== 'Text') return;
+    el.focus({ preventScroll: true });
+    el.select();
+  }, [id]);
+  // leaving edit mode closes the keyboard
+  useEffect(() => {
+    if (!editing) ta.current?.blur();
+  }, [editing]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  if (!clip || !media || media.text === undefined) return null;
+  const view = live ?? clip.view;
+  const k = (media.textScale ?? 1) * baseScale(media.width, media.height, W, H) * view.zoom; // screen pixels per unit of the 120 px font
+  const f = TEXT_FONTS.find((x) => x.key === (media.textFont ?? 'sans')) ?? TEXT_FONTS[0]!;
+  const sc0 = media.textScale ?? 1;
+  const uw = media.width / sc0;
+  const uh = media.height / sc0;
+  const pad = 50 + Math.ceil((media.textWidth ?? 14) / 2);
+  const cx = W / 2 + view.x * W;
+  const cy = H / 2 + view.y * H;
+  return (
+    <div class="text-edit" style={{ left: `${cx}px`, top: `${cy}px`, width: `${uw}px`, height: `${uh}px`, transform: `translate(-50%, -50%) rotate(${view.rot}deg) scale(${k})` }}>
+      <textarea
+        ref={ta}
+        value={v}
+        spellcheck={false}
+        autocapitalize="sentences"
+        enterkeyhint="enter"
+        aria-label="Text"
+        tabIndex={editing ? 0 : -1}
+        style={{ fontFamily: f.css, fontWeight: f.weight, fontSize: '120px', lineHeight: '150px', padding: `${pad}px`, caretColor: media.textColor ?? '#fff' }}
+        onInput={(e) => {
+          const t = (e.currentTarget as HTMLTextAreaElement).value;
+          setV(t);
+          clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => {
+            const i = getState().project.clips.findIndex((c) => c.id === id);
+            if (i >= 0) void editText(i, { text: t.trim() ? t : ' ' });
+          }, 90);
+        }}
+        onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget as HTMLTextAreaElement).blur()}
+      />
+    </div>
+  );
+}
+
 /** the part of a picture that is really there: its crop, and for a text the letters without the empty margin around them */
 function inkCrop(clip: Clip0, media: { textBox?: Crop; solid?: string }): Crop | undefined {
   const c = clip.crop;
@@ -1097,7 +1238,7 @@ function boxTargets(W: number, H: number, skip: number[]): { xs: number[]; ys: n
     if (skip.includes(i)) continue;
     const c = clipAt(st, i)!;
     const m = st.project.media[c.mediaId];
-    if (!m || m.kind === 'audio') continue;
+    if (!m || (m.kind === 'audio' || m.adjust)) continue;
     const r = shownBox(c.view, inkCrop(c, m), m.width, m.height, W, H);
     xs.push(r.x, r.x + r.w / 2, r.x + r.w);
     ys.push(r.y, r.y + r.h / 2, r.y + r.h);
@@ -1198,10 +1339,11 @@ if (typeof window !== 'undefined') {
  */
 function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   const on = useStore((s) => s.multi.length === 0); // the box is simply there whenever one strip is selected
-  const editing = useStore((s) => s.handles); // select mode: every handle scales; edit mode: the handles crop
+  const editMode = useStore((s) => s.handles); // select mode: every handle scales; edit mode: the handles crop
   const selected = useStore((s) => s.selected);
   const clip = useStore((s) => clipAt(s, s.selected));
   const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
+  const editing = editMode && media?.text === undefined; // a text can't be cropped: its edit mode (typing) keeps the scaling handles
   const [drag, setDrag] = useState<{ view: View; crop: Crop } | null>(null);
   const [quiet, setQuiet] = useState(quietNow());
   // while fingers work on the picture the outline stays and follows it; only the handles step aside
@@ -1264,7 +1406,7 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   // a different clip was selected: forget a drag in progress
   useEffect(cancel, [selected]);
 
-  if (!on || !clip || !media || media.kind === 'audio') return null;
+  if (!on || !clip || !media || (media.kind === 'audio' || media.adjust)) return null;
   const view = drag?.view ?? liveV ?? clip.view;
   // text: the box hugs the letters, so each side starts where the ink starts
   const inset: Crop = media.textBox ?? { l: 0, t: 0, r: 0, b: 0 };
@@ -1611,7 +1753,7 @@ function GroupBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   const gLast = useRef<{ f: number; dr: number; P: Pt } | null>(null);
   const st = useRef<{ id: number; h: Handle; p0: Pt; raw0: Pt; off: Pt; moved: boolean; last: Pt; anchor: Pt; fineRaw: Pt; fineEff: Pt; fine: boolean; timer: number; frame: HTMLElement | null; members: { i: number; v: View }[]; box: { l: number; t: number; r: number; b: number } } | null>(null);
 
-  const members = multi.length === 0 ? [] : activeAt(clips, playhead).filter((i) => multi.includes(rclips[i]!.id) && mediaMap[rclips[i]!.mediaId] && mediaMap[rclips[i]!.mediaId]!.kind !== 'audio');
+  const members = multi.length === 0 ? [] : activeAt(clips, playhead).filter((i) => multi.includes(rclips[i]!.id) && mediaMap[rclips[i]!.mediaId] && (mediaMap[rclips[i]!.mediaId]!.kind !== 'audio' && !mediaMap[rclips[i]!.mediaId]!.adjust));
   const key = members.join();
   const endFine = () => {
     const d = st.current;

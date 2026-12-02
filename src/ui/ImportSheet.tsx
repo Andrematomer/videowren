@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { dragCtl, endDrop } from '../dropAim.ts';
 import { engine } from '../engine.ts';
 import { isAudioFile, isImageFile } from '../media.ts';
-import { addSolid, addTextClip, claimPrepared, discardPrepared, getState, importFiles, pasteClipboard, prepareFiles, set, toast, useStore } from '../store.ts';
+import { addAdjustment, addSolid, addTextClip, claimPrepared, discardPrepared, getState, importFiles, pasteClipboard, prepareFiles, set, toast, useStore } from '../store.ts';
 import { knownDuration } from '../recorder.ts';
-import { ImageIcon, MicIcon, PaletteIcon, PasteIcon, TypeIcon } from './icons.tsx';
+import { ImageIcon, MicIcon, PaletteIcon, PasteIcon, SlidersIcon, TypeIcon } from './icons.tsx';
 import { PickLabel } from './Picker.tsx';
 import { Sheet } from './Sheet.tsx';
 
@@ -42,6 +42,10 @@ function Choices({ onDone }: { onDone: () => void }) {
       <button class="import-item" role="menuitem" onClick={go(() => void addSolid('#2f6fed', 'time'))}>
         <PaletteIcon size={22} />
         <span>Color</span>
+      </button>
+      <button class="import-item" role="menuitem" onClick={go(() => void addAdjustment())}>
+        <SlidersIcon size={22} />
+        <span>Adjustment</span>
       </button>
       <button class="import-item" role="menuitem" onClick={go(() => void pasteClipboard('time', true))}>
         <PasteIcon size={22} />

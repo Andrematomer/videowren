@@ -26,7 +26,7 @@ interface TabDef {
 }
 const TABS: TabDef[] = [
   { key: 'replace', name: 'Replace', icon: () => <ReplaceIcon /> },
-  { key: 'text', name: 'Text', icon: TextIcon },
+  { key: 'font', name: 'Font', icon: TextIcon },
   { key: 'color', name: 'Color', icon: () => <PaintBucket /> },
   { key: 'outline', name: 'Outline', icon: OutlineIcon },
   { key: 'speed', name: 'Speed', icon: Speed },
@@ -38,10 +38,11 @@ const TABS: TabDef[] = [
 /** which tabs make sense for a clip of this media */
 export function tabsFor(m: MediaInfo | undefined): Tool[] {
   if (!m) return [];
+  if (m.adjust) return ['look', 'effects'];
   return ['replace', ...tabsOf(m)];
 }
 function tabsOf(m: MediaInfo): Tool[] {
-  if (m.text !== undefined) return ['text', 'color', 'outline', 'look', 'effects'];
+  if (m.text !== undefined) return ['font', 'color', 'outline', 'look', 'effects'];
   if (m.solid !== undefined) return ['color', 'look', 'effects'];
   if (m.kind === 'image') return ['look', 'effects'];
   if (m.kind === 'audio') return ['speed', 'sound'];
@@ -66,9 +67,10 @@ export function TabBar() {
   const carrying = useStore((s) => s.carrying);
   // with several strips picked, only the tabs every one of them has are shown
   const here = useStore(selectionHere);
-  // the picked strip is not under the yellow line: nothing of it shows, so the tools of the project are offered instead
-  const picked = !here ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
-  const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !((k === 'text' || k === 'replace') && picked.length > 1));
+  const handles = useStore((s) => s.handles);
+  // the clip's own tabs belong to edit mode; in select mode (or when the picked strip is not under the yellow line) the tools of the project are offered
+  const picked = !here || !handles ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
+  const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !(k === 'font' && picked.length > 1) && k !== 'replace');
   const sig = picked.length === 0 ? 'project' : tabs.join() || 'none';
   const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig);
   const openSheet = (name: 'import' | 'help' | 'canvas' | 'settings' | 'export') => () => set({ sheet: sheet === name ? 'none' : name, drawer: null });
@@ -114,7 +116,7 @@ export function TabBar() {
       {TABS.filter((t) => shown.tabs.includes(t.key)).map((t) => (
         <button key={t.key} class={`tab ${drawer === t.key ? 'on' : ''}`} aria-expanded={drawer === t.key} onClick={() => set({ drawer: drawer === t.key ? null : t.key, tool: t.key })}>
           <t.icon />
-          <span>{t.name}</span>
+          <span>{t.key === 'color' && picked.every((c) => mediaOf[c.mediaId]?.text !== undefined) ? 'Fill' : t.name}</span>
         </button>
       ))}
     </nav>
@@ -153,26 +155,6 @@ function ColorRow({ value, onPick, label, title }: { value: string; onPick: (c: 
 
 export { ColorRow };
 
-function TextBox({ index, text }: { index: number; text: string }) {
-  const [v, setV] = useState(text);
-  const timer = useRef(0);
-  return (
-    <textarea
-      class="name-field text-field"
-      rows={3}
-      value={v}
-      placeholder="Type here"
-      aria-label="Text"
-      onInput={(e) => {
-        const t = (e.currentTarget as HTMLTextAreaElement).value;
-        setV(t);
-        clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => void editText(index, { text: t.trim() ? t : ' ' }), 300);
-      }}
-    />
-  );
-}
-
 /** The panel of the open tab. It sits over the timeline instead of pushing the rest of the screen up. */
 export function Drawer() {
   const tool = useStore((s) => s.drawer);
@@ -181,7 +163,9 @@ export function Drawer() {
   const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
   const playhead = useStore((s) => s.playhead);
   const fps = useStore((s) => s.project.settings.fps);
-  const here = useStore(selectionHere);
+  const placed = useStore(selectionHere);
+  const editing = useStore((s) => s.handles);
+  const here = placed && editing;
   const picks = useStore((s) => s.multi.length);
   const close = () => set({ drawer: null });
   // the outline slider follows the finger at once; the picture catches up and may lag behind, but the thumb never replays old positions
@@ -297,9 +281,8 @@ export function Drawer() {
           </button>
         </div>
 
-        {tab === 'text' && (
+        {tab === 'font' && (
           <section>
-            <TextBox key={clip.id} index={index} text={media.text ?? ''} />
             <div class="chips center" role="group" aria-label="Font">
               {TEXT_FONTS.map((f) => (
                 <button key={f.key} class={`chip ${f.key === (media.textFont ?? 'sans') ? 'on' : ''}`} style={{ fontFamily: f.css, fontWeight: f.weight }} aria-pressed={f.key === (media.textFont ?? 'sans')} onClick={() => each((i) => void editText(i, { font: f.key }))}>
@@ -315,7 +298,7 @@ export function Drawer() {
             {media.solid !== undefined ? (
               <ColorRow label="Color" value={media.solid} onPick={(c) => each((i) => void setSolidColor(i, c))} />
             ) : (
-              <ColorRow label="Text color" value={textColor} onPick={(c) => each((i) => void editText(i, { color: c }))} />
+              <ColorRow label="Fill" value={textColor} onPick={(c) => each((i) => void editText(i, { color: c }))} />
             )}
           </section>
         )}
@@ -366,11 +349,11 @@ export function Drawer() {
         {tab === 'effects' && (
           <section>
             {fxRow('Vignette', 'vignette', true)}
-            {fxRow('Blur', 'blur')}
-            {fxRow('Sharpen', 'sharpen')}
+            {fxRow('Sharpness', 'sharpness', true)}
             {fxRow('Pixelate', 'pixelate')}
             {fxRow('Emboss', 'emboss', true)}
             {fxRow('Color split', 'chroma', true)}
+            {fxRow('Deepfry', 'deepfry')}
             <p class="hint">Tap a name to reset that slider.</p>
           </section>
         )}
@@ -380,7 +363,7 @@ export function Drawer() {
             {row('Opacity', `${opacity}%`, () => updateClip(index, { opacity: undefined }), <Slider label="Opacity" value={Math.round((clip.opacity ?? 1) * 1000) / 10} min={0} max={100} step={1} fineStep={0.5} snaps={[100]} snapPx={14} valueText={`${opacity} percent`} toast={(v) => `${Math.round(v * 10) / 10}%`} onChange={(v) => updateClip(index, { opacity: v >= 99.95 ? undefined : Math.max(0, v) / 100 })} />, 'opacity')}
             {gradeRow('Brightness', 'brightness')}
             {gradeRow('Contrast', 'contrast')}
-            {gradeRow('Color', 'saturation')}
+            {gradeRow('Saturation', 'saturation')}
             {gradeRow('Warmth', 'warmth')}
             {gradeRow('Hue', 'hue')}
             <p class="hint">Tap a name to reset that slider.</p>

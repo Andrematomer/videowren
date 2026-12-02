@@ -5,7 +5,7 @@ import { engine } from '../engine.ts';
 import { thumbUrl } from '../media.ts';
 import { hold, release as releaseHud, say } from '../hud.ts';
 import { optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, getState, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetTransform, stackClips, selectClip, selectionHere, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXf, undo, updateClip, useStore } from '../store.ts';
-import { KEY_LABEL, allKeyTimes, animatedRows, hasKeyAt, rowTimes, sameKey, srcTime, tlTime } from '../keys.ts';
+import { KEY_LABEL, allKeyTimes, animatedRows, hasKeyAt, hasKeys, rowTimes, sameKey, srcTime, tlTime } from '../keys.ts';
 import { PEAKS_PER_SEC } from '../wave.ts';
 import { MIN_CLIP, activeAt, optimizeLanes, clipDuration, clipEnd, fmtTime, gapAt, laneRemovable, stackTracks, totalOf } from '../timeline.ts';
 import type { Clip, MediaInfo } from '../types.ts';
@@ -13,7 +13,7 @@ import { aim, showDropPreview, whereAt } from '../dropAim.ts';
 import { endTake, playTake, recordingSeconds } from '../recorder.ts';
 import { fitFill } from './Preview.tsx';
 import { Pie } from './Pie.tsx';
-import { ArrowLeftToLine, ArrowRightToLine, DiamondIcon, MicIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, Undo } from './icons.tsx';
+import { ArrowLeft, ArrowRight, DiamondIcon, ReplaceIcon, MicIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, Undo } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
 import { outputSize } from '../geometry.ts';
 
@@ -21,6 +21,8 @@ const HOLD_MS = 350; // hold a strip this long (without moving) to pick it up
 const WOBBLE = 10;
 const EDGE = 44; // px from the edge of the timeline where dragging starts to scroll it
 const ROW0 = 38;
+/** a row of animated values (edit mode) is this much of a normal row tall */
+const KROW = 0.5;
 const GAP = 4;
 const RULER = 22;
 const SNAP_PX = 8;
@@ -133,6 +135,9 @@ export function Timeline() {
   const prefRow = useStore((s) => s.prefs.rowScale);
   const rowAuto = useStore((s) => s.prefs.rowAuto);
   const [viewH, setViewH] = useState(200);
+  /** the lane a carried strip was picked from, and where the finger was on it: the room that opens up keeps that lane under the finger */
+  const anchor = useRef<{ track: number; y: number; frac: number } | null>(null);
+  const [vTop, setVTop] = useState(0); // the top of the timeline on screen (it moves while the panes change size)
   const [ext, setExt] = useState({ hi: 0, lo: 0 });
   // files dragged in from outside open lanes the same way a held strip does (App.tsx sends these)
   useEffect(() => {
@@ -260,23 +265,46 @@ export function Timeline() {
   const editing = handles && multi.length === 0 && !!selClip && !move && !carrying && !recording;
   const selRows = editing && selClip ? animatedRows(selClip) : [];
   const used = new Set(clips.map((c) => c.track));
-  // the free lanes at the top and bottom (where a strip can be dropped to start a new layer) are drawn half as tall to save room
+  // the free lanes at the top and bottom (where a strip can be dropped to start a new layer) are lanes of full size, but only as much of them
+  // is on screen as the room allows (half of one at the least); the rest of the room is filled with more lanes the same way, so nothing is left empty
+  const isBuf = (row: number): boolean => lanes.length > 2 && !used.has(lanes[row]!) && (row === 0 || row === lanes.length - 1);
   const unitOf = (row: number): number => {
     const t = lanes[row]!;
-    if (editing && selClip && t === selClip.track && selRows.length > 1) return selRows.length;
-    if (lanes.length > 2 && !used.has(t) && (row === 0 || row === lanes.length - 1)) return 0.5;
+    if (editing && selClip && t === selClip.track && selRows.length > 1) return Math.max(1, selRows.length * KROW);
     return 1;
   };
   const units = lanes.map((_, r) => unitOf(r));
-  const totalUnits = units.reduce((a, b) => a + b, 0);
-  // auto: every lane that is shown fits the height of the timeline (between half and double the normal height)
-  const autoScale = Math.min(2, Math.max(0.5, ((viewH - RULER - 6 - lanes.length * GAP) / totalUnits) / ROW0));
+  const coreUnits = units.reduce((a, u, r) => a + (isBuf(r) ? 0 : u), 0);
+  const coreCount = lanes.reduce((a, _, r) => a + (isBuf(r) ? 0 : 1), 0);
+  const avail = viewH - RULER - 6;
+  // auto: every lane in use fits the height of the timeline, with half a lane of free room on both sides (between half and double the normal height)
+  const autoScale = Math.min(2, Math.max(0.5, ((avail - (coreCount + 1) * GAP) / (coreUnits + 1)) / ROW0));
   const rowScale = rowAuto ? autoScale : prefRow;
   const ROW = Math.round(ROW0 * rowScale);
   const laneH = units.map((u) => Math.round(u * ROW));
+  let coreH = 0;
+  lanes.forEach((_, r) => {
+    if (!isBuf(r)) coreH += laneH[r]! + GAP;
+  });
+  const fit = lanes.length > 2 && coreH <= avail; // everything in use is on screen: centred, no scrolling
   const tops: number[] = [];
   {
-    let y = RULER;
+    const topBuf = isBuf(0) ? ROW + GAP : 0;
+    let y0 = RULER; // where the first lane in use starts
+    if (fit) {
+      y0 = RULER + (avail - coreH) / 2;
+      // carrying a strip: the room grows under the finger, so the lane it was picked on stays where the finger is
+      const an = anchor.current;
+      const ar = an ? lanes.indexOf(an.track) : -1;
+      if (an && ar >= 0 && carrying === 'strip') {
+        let off = 0;
+        for (let r = 0; r < ar; r++) if (!isBuf(r)) off += laneH[r]! + GAP;
+        y0 = an.y - vTop - an.frac * laneH[ar]! - off;
+        y0 = Math.max(RULER, Math.min(RULER + avail - coreH, y0));
+      }
+      y0 = Math.round(y0);
+    } else y0 = RULER + topBuf;
+    let y = y0 - topBuf;
     for (const h of laneH) (tops.push(y), (y += h + GAP));
   }
   const total = totalOf(clips);
@@ -288,9 +316,9 @@ export function Timeline() {
   dragMax.current = carrying ? Math.max(dragMax.current, ghostEnd) : 0;
   const extent = Math.max(total, trimEnd, dragMax.current, recording ? playhead + 5 : 0, move ? move.at + (clips[move.index] ? clipDuration(clips[move.index]!) : 0) : 0);
   const width = extent * pps + viewW;
-  const height = (tops.length ? tops[tops.length - 1]! + laneH[laneH.length - 1]! + GAP : RULER) + 6;
-  const live = useRef({ clips, pps, lanes, playhead, media, padL, height, width, ROW, extent, tops, laneH });
-  live.current = { clips, pps, lanes, playhead, media, padL, height, width, ROW, extent, tops, laneH };
+  const height = fit ? viewH : (tops.length ? tops[tops.length - 1]! + laneH[laneH.length - 1]! + GAP : RULER) + 6;
+  const live = useRef({ clips, pps, lanes, playhead, media, padL, height, width, ROW, extent, tops, laneH, fit });
+  live.current = { clips, pps, lanes, playhead, media, padL, height, width, ROW, extent, tops, laneH, fit };
   const rowTop = (row: number) => tops[row] ?? RULER;
   /** the lane whose band (with the gap under it) holds this y in timeline pixels, or the nearest one */
   const rowAtY = (y: number): number => {
@@ -318,6 +346,37 @@ export function Timeline() {
     setViewH(el.clientHeight || 200);
     return () => ro.disconnect();
   }, []);
+
+  useLayoutEffect(() => {
+    if (fit && scroller.current && scroller.current.scrollTop) scroller.current.scrollTop = 0;
+  }, [fit, viewH]);
+  // while something is carried the panes change size: follow where the timeline is on screen, so the picked-up lane keeps its place under the finger
+  useEffect(() => {
+    if (carrying !== 'strip') {
+      anchor.current = null;
+      return;
+    }
+    let raf = 0;
+    const loop = () => {
+      const el = scroller.current;
+      if (el) {
+        const t = el.getBoundingClientRect().top;
+        setVTop((v) => (Math.abs(v - t) < 0.5 ? v : t));
+        const an = anchor.current;
+        const L = live.current;
+        // more lanes than fit: the lane is kept under the finger by scrolling instead
+        const r = an ? L.lanes.indexOf(an.track) : -1;
+        if (an && r >= 0 && !L.fit) {
+          const want = (L.tops[r] ?? 0) + an.frac * (L.laneH[r] ?? 0) - (an.y - t);
+          const max = Math.max(0, el.scrollHeight - el.clientHeight);
+          el.scrollTop = Math.max(0, Math.min(max, want));
+        }
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [carrying]);
 
   // the position moved by itself (playing, selecting a clip, zooming): scroll the timeline under the line
   // (not while the person is scrolling by hand: a snapped line is shown without moving the content under their finger)
@@ -458,7 +517,12 @@ export function Timeline() {
     if (!seekFrame.current)
       seekFrame.current = requestAnimationFrame(() => {
         seekFrame.current = 0;
-        if (!trimRef.current) void engine.showAt(getState().playhead);
+        if (trimRef.current) return;
+        // a strip carried past the end makes the timeline longer: the line may follow it there (the engine would pull it back to the old end)
+        const keep = engine.openEnd;
+        if (getState().carrying) engine.openEnd = true;
+        void engine.showAt(getState().playhead);
+        engine.openEnd = keep;
       });
   };
 
@@ -758,7 +822,8 @@ export function Timeline() {
         if (dd < d) (d = dd), (best = cand), (guide = p);
       }
     }
-    return { at: Math.max(0, best), guide };
+    // a strip may be dragged to before 0:00 (as far as the left edge of the timeline); letting go evens everything out
+    return { at: Math.max(-live.current.padL / k, best), guide };
   };
 
   /** the strips that are carried together: the picked group, or the one strip */
@@ -794,7 +859,7 @@ export function Timeline() {
     const ms = getState().multi;
     if (ms.includes(clip.id)) {
       const first = cs.reduce((m, c) => (ms.includes(c.id) ? Math.min(m, c.at) : m), Infinity);
-      if (Number.isFinite(first)) at = Math.max(at, clip.at - first);
+      if (Number.isFinite(first)) at = Math.max(at, clip.at - first - live.current.padL / k);
     }
     // the strip follows the finger; held on the free lane at the top or bottom edge, more lanes open one by one
     const fingerY = s.y - r.top + el.scrollTop;
@@ -888,6 +953,13 @@ export function Timeline() {
       s.y0 = s.y;
       engine.pause();
       if (!getState().multi.includes(clip.id)) selectClip(i, { keepPlayhead: true });
+      {
+        const r0 = live.current.lanes.indexOf(clip.track);
+        const box = el.getBoundingClientRect();
+        const lt = box.top - el.scrollTop + (live.current.tops[r0] ?? RULER);
+        anchor.current = r0 < 0 ? null : { track: clip.track, y: s.y, frac: Math.max(0, Math.min(1, (s.y - lt) / Math.max(1, live.current.laneH[r0] ?? ROW))) };
+        setVTop(box.top);
+      }
       set({ carrying: 'strip' }); // the bars go away, the timeline grows (the same as carrying a pile from the Add tab)
       try {
         target.setPointerCapture(s.id);
@@ -955,7 +1027,6 @@ export function Timeline() {
         engine.pause();
         // sliding the picture inside the strip changes both of its ends: the first and the last frame are shown side by side, like while an edge is trimmed
         engine.setSplitLabels(`Start ${fmtTime(sp.base.start, 2)}`, `End ${fmtTime(sp.base.end, 2)}`);
-        void engine.beginSplit(sp.i, 'left', Math.max(sp.base.start, sp.base.end - 0.05), sp.base.start);
         try {
           (e.currentTarget as HTMLElement).setPointerCapture(sp.id);
         } catch {
@@ -974,10 +1045,9 @@ export function Timeline() {
       setSlip(sp.i);
       hold(`Offset ${fmtTime(start, 2)}`);
       engine.setSplitLabels(`Start ${fmtTime(start, 2)}`, `End ${fmtTime(start + len, 2)}`);
-      engine.scrubSource(sp.i, start, false);
-      // the last frame (right half) is looked up again when the finger pauses
-      clearTimeout(slipTimer.current);
-      slipTimer.current = window.setTimeout(() => void engine.beginSplit(sp.i, 'left', Math.max(start, start + len - 0.05), start), 220);
+      // both halves follow the finger (only a video has frames to show)
+      if (m?.kind === 'video') engine.slipTo(sp.i, start, Math.max(start, start + len - 0.05));
+      else engine.scrubSource(sp.i, start, false);
       return;
     }
     const s = st.current;
@@ -1012,7 +1082,7 @@ export function Timeline() {
 
   // ---------- trimming with the handles of the selected strip ----------
 
-  const trimRef = useRef<{ id: number; i: number; side: 'left' | 'right'; x0: number; x: number; scroll0: number; raf: number; base: { at: number; start: number; end: number }; cur: Trim; guide?: number | null; seen?: boolean } | null>(null);
+  const trimRef = useRef<{ id: number; i: number; side: 'left' | 'right'; x0: number; x: number; scroll0: number; raf: number; base: { at: number; start: number; end: number }; cur: Trim; guide?: number | null; seen?: boolean; moved?: boolean } | null>(null);
   const [trimGuide, setTrimGuide] = useState<number | null>(null);
 
   const solveTrim = (t: NonNullable<typeof trimRef.current>, dx: number): Trim => {
@@ -1059,8 +1129,11 @@ export function Timeline() {
     if (!clip) return;
     engine.pause();
     const last = Math.max(clip.start, clip.end - 0.05);
-    engine.setSplitLabels(`Start ${fmtTime(clip.start, 2)}`, `End ${fmtTime(clip.end, 2)}`);
-    void engine.beginSplit(i, side, side === 'left' ? last : clip.start, side === 'left' ? clip.start : last);
+    // the two halves (first and last frame) only make sense for a video: a picture, a text or a colour looks the same everywhere in it
+    if (media[clip.mediaId]?.kind === 'video') {
+      engine.setSplitLabels(`Start ${fmtTime(clip.start, 2)}`, `End ${fmtTime(clip.end, 2)}`);
+      void engine.beginSplit(i, side, side === 'left' ? last : clip.start, side === 'left' ? clip.start : last);
+    }
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     } catch {
@@ -1087,6 +1160,8 @@ export function Timeline() {
     t.raf = requestAnimationFrame(trimFrame);
   };
   const applyTrim = (t: NonNullable<typeof trimRef.current>) => {
+    // once the finger has dragged (or the timeline scrolled under it) this is never a tap, even if it ends where it began
+    if (Math.abs(t.x - t.x0) >= 6 || Math.abs((scroller.current?.scrollLeft ?? 0) - t.scroll0) >= 6) t.moved = true;
     const prev = t.cur;
     t.cur = solveTrim(t, t.x - t.x0 + ((scroller.current?.scrollLeft ?? 0) - t.scroll0));
     // the edge is at its lowest or highest possible place and the finger keeps pushing: nothing changes, so the picture is not looked up again
@@ -1096,8 +1171,10 @@ export function Timeline() {
     hold(`Trim ${fmtTime((t.cur.end - t.cur.start) / (live.current.clips[t.i]?.speed ?? 1), 2)}`);
     trimTick.current(t.guide ?? null);
     setTrimGuide(t.guide ?? null);
-    engine.setSplitLabels(`Start ${fmtTime(t.cur.start, 2)}`, `End ${fmtTime(t.cur.end, 2)}`);
-    engine.scrubSource(t.i, t.side === 'left' ? t.cur.start : Math.max(t.cur.start, t.cur.end - 0.05), false);
+    if (live.current.media[live.current.clips[t.i]?.mediaId ?? '']?.kind === 'video') {
+      engine.setSplitLabels(`Start ${fmtTime(t.cur.start, 2)}`, `End ${fmtTime(t.cur.end, 2)}`);
+      engine.scrubSource(t.i, t.side === 'left' ? t.cur.start : Math.max(t.cur.start, t.cur.end - 0.05), false);
+    }
   };
   const trimMove = (e: PointerEvent) => {
     const t = trimRef.current;
@@ -1108,6 +1185,7 @@ export function Timeline() {
   const trimUp = (e: PointerEvent) => {
     const t = trimRef.current;
     if (!t || e.pointerId !== t.id) return;
+    e.stopPropagation(); // the strip under the handle must not read this lift-off as its own tap (that would switch the mode back)
     cancelAnimationFrame(t.raf);
     engine.endSplit();
     trimRef.current = null;
@@ -1116,7 +1194,7 @@ export function Timeline() {
     setTrimGuide(null);
     const c = t.cur;
     // a tap on a handle (no drag) puts the handles away, which is how a very short strip gets them back off
-    if (e.type === 'pointerup' && Math.abs(e.clientX - t.x0) < 6) set({ handles: false });
+    if (e.type === 'pointerup' && !t.moved) set({ handles: false });
     else if (e.type === 'pointerup' && (c.at !== t.base.at || c.start !== t.base.start || c.end !== t.base.end)) updateClip(t.i, { at: t.guide != null ? c.at : Math.round(c.at * 100) / 100, start: c.start, end: c.end });
     void engine.showAt(getState().playhead);
   };
@@ -1233,7 +1311,64 @@ export function Timeline() {
   // edit mode of one strip: the middle bar offers jumps to its ends and the keyframe button
   const barEdit = handles && hasSel && multi.length === 0 && !micOn && !gap;
   const here = useStore(selectionHere);
-  const xfOn = !!selClip && barEdit && hasKeyAt(selClip.keys?.xf, srcTime(selClip, playhead), sameKey(selClip, fps));
+  const xfOn = !!selClip && hasSel && multi.length === 0 && hasKeyAt(selClip.keys?.xf, srcTime(selClip, playhead), sameKey(selClip, fps));
+
+  const mode: 'none' | 'select' | 'edit' = micOn || !hasSel ? 'none' : barEdit ? 'edit' : 'select';
+  // the places the arrows of the edit bar jump to: the first frame, every key, the last frame
+  const fpsN = Math.max(1, fps);
+  const kEps = 0.5 / fpsN;
+  const kt: number[] = (() => {
+    if (!selClip || !hasSel) return [];
+    const a = selClip.at;
+    const z = Math.max(a, clipEnd(selClip) - 1 / fpsN);
+    const mid = allKeyTimes(selClip).map((t) => tlTime(selClip, t)).filter((t) => t > a + kEps && t < z - kEps).sort((x, y) => x - y);
+    const out = [a];
+    for (const t of mid) if (t - out[out.length - 1]! > kEps) out.push(t);
+    if (z - out[out.length - 1]! > kEps) out.push(z);
+    return out;
+  })();
+  const prevT = [...kt].reverse().find((t) => t < playhead - kEps);
+  const nextT = kt.find((t) => t > playhead + kEps);
+  const goKey = (t: number | undefined) => {
+    if (t === undefined) return;
+    engine.pause();
+    glideTime(t, null);
+    const i = kt.indexOf(t);
+    say(i === 0 ? 'First frame' : i === kt.length - 1 ? 'Last frame' : `Keyframe ${i} of ${kt.length - 2}`);
+  };
+  const playBtn = (
+    <button class="play" onClick={startStop} aria-label={playing ? 'Pause' : 'Play'}>
+      {playing ? <Pause /> : <Play />}
+    </button>
+  );
+  const micBtn = (
+    <button class={`tl-btn mode ${micOn ? 'on' : ''}`} aria-pressed={micOn} aria-label={micOn ? 'Stop recording' : 'Record your voice while the timeline plays'} onClick={() => (micOn ? stopMic() : startMic())}>
+      <MicIcon />
+    </button>
+  );
+  const splitBtn = (
+    <button
+      class="tl-btn"
+      disabled={!hasSel && activeAt(clips, playhead).length === 0}
+      onClick={() => {
+        if (!splitAtPlayhead()) toast('Move the yellow line into this clip, away from its edges, to cut there.');
+      }}
+      aria-label="Split at the yellow line"
+    >
+      <GapH />
+    </button>
+  );
+  const keyBtn = (
+    <button
+      class={`tl-btn ${xfOn ? 'key-on' : ''}`}
+      disabled={!here || multi.length > 0}
+      aria-pressed={xfOn}
+      aria-label={xfOn ? 'Remove the placement and crop keyframe here' : 'Add a keyframe for the placement and crop here'}
+      onClick={() => (engine.pause(), toggleXf(selected), say(xfOn ? 'Keyframe removed' : 'Keyframe'))}
+    >
+      <DiamondIcon on={xfOn} />
+    </button>
+  );
 
   const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200].find((s) => s * pps >= 56) ?? 1200;
   const ticks: number[] = [];
@@ -1242,91 +1377,74 @@ export function Timeline() {
   return (
     <div class={`tl ${move ? 'dragging' : ''}`}>
       <div class="tl-bar" onPointerDown={barDown} onPointerMove={barMove} onPointerUp={barUp} onPointerCancel={barUp}>
-        {true ? (
+        {micOn ? (
           <>
-            <button class="play" onClick={startStop} aria-label={playing ? 'Pause' : 'Play'}>
-              {playing ? <Pause /> : <Play />}
-            </button>
-            {micOn || !(selected >= 0) ? (
-              <button class={`tl-btn mode ${micOn ? 'on' : ''}`} aria-pressed={micOn} aria-label={micOn ? 'Stop recording' : 'Record your voice while the timeline plays'} onClick={() => (micOn ? stopMic() : startMic())}>
-                <MicIcon />
-              </button>
-            ) : barEdit ? (
-              <button class="tl-btn mode" aria-label="Reset the crop and the placement" onClick={() => (engine.pause(), resetTransform(selected), say('Reset'))}>
-                <RotateL />
-              </button>
-            ) : (
-              <button class="tl-btn mode" aria-label="Switch between fit and fill" onClick={() => (engine.pause(), fitFill())}>
-                <Maximize />
-              </button>
-            )}
-            {micOn ? (
-              <RecNote />
+            {playBtn}
+            {micBtn}
+            <RecNote />
+          </>
+        ) : (
+          <>
+            {mode === 'none' ? (
+              <>
+                {playBtn}
+                {micBtn}
+                {!hasSel && !gap ? (
+                  <button class="tl-btn" disabled={tight} onClick={optimizeWithFeedback} aria-label={tight ? 'Simplify timeline (the lanes are already as tight as they can be)' : 'Simplify timeline'}>
+                    <Simplify />
+                  </button>
+                ) : (
+                  <button class="tl-btn" onClick={() => (gap ? (gap.lane ? removeLane() : removeGap()) : (engine.pause(), deleteClip(selected)))} aria-label={gap ? (gap.lane ? 'Remove the empty lane' : 'Remove the gap') : 'Delete the selected clip'}>
+                    <Trash />
+                  </button>
+                )}
+                <button class="tl-btn" onClick={() => (engine.pause(), say('Paste'), void pasteClipboard('time', true))} aria-label="Paste from the clipboard">
+                  <PasteIcon />
+                </button>
+                {splitBtn}
+              </>
+            ) : mode === 'select' ? (
+              <>
+                <button class="play" disabled={!!selClip && !!media[selClip.mediaId]?.adjust} aria-label="Switch between fit and fill" onClick={() => (engine.pause(), fitFill())}>
+                  <Maximize />
+                </button>
+                <button class="tl-btn" onClick={() => (engine.pause(), deleteClip(selected))} aria-label="Delete the selected clip">
+                  <Trash />
+                </button>
+                <button class="tl-btn" onClick={() => (engine.pause(), duplicateClip(selected))} aria-label="Duplicate the selected clip">
+                  <Copy />
+                </button>
+                {keyBtn}
+                {splitBtn}
+              </>
             ) : (
               <>
-                {barEdit ? (
-                  <>
-                    <button class="tl-btn" onClick={() => (engine.pause(), glideTime(selClip!.at, null))} aria-label="Go to the first frame of this strip">
-                      <ArrowLeftToLine />
-                    </button>
-                    <button class="tl-btn" onClick={() => (engine.pause(), glideTime(Math.max(selClip!.at, clipEnd(selClip!) - 1 / Math.max(1, fps)), null))} aria-label="Go to the last frame of this strip">
-                      <ArrowRightToLine />
-                    </button>
-                    <button
-                      class={`tl-btn ${xfOn ? 'key-on' : ''}`}
-                      disabled={!here}
-                      aria-pressed={xfOn}
-                      aria-label={xfOn ? 'Remove the placement and crop keyframe here' : 'Add a keyframe for the placement and crop here'}
-                      onClick={() => (engine.pause(), toggleXf(selected), say(xfOn ? 'Keyframe removed' : 'Keyframe'))}
-                    >
-                      <DiamondIcon on={xfOn} />
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {!hasSel && !gap ? (
-                      <button class="tl-btn" disabled={tight} onClick={optimizeWithFeedback} aria-label={tight ? 'Simplify timeline (the lanes are already as tight as they can be)' : 'Simplify timeline'}>
-                        <Simplify />
-                      </button>
-                    ) : (
-                      <button class="tl-btn" onClick={() => (gap ? (gap.lane ? removeLane() : removeGap()) : (engine.pause(), deleteClip(selected)))} aria-label={gap ? (gap.lane ? 'Remove the empty lane' : 'Remove the gap') : 'Delete the selected clip'}>
-                        <Trash />
-                      </button>
-                    )}
-                    {!hasSel ? (
-                      <button class="tl-btn" onClick={() => (engine.pause(), void pasteClipboard('time', true))} aria-label="Paste from the clipboard">
-                        <PasteIcon />
-                      </button>
-                    ) : (
-                      <button class="tl-btn" onClick={() => (engine.pause(), duplicateClip(selected))} aria-label="Duplicate the selected clip">
-                        <Copy />
-                      </button>
-                    )}
-                    <button
-                      class="tl-btn"
-                      disabled={!hasSel && activeAt(clips, playhead).length === 0}
-                      onClick={() => {
-                        if (!splitAtPlayhead()) toast('Move the yellow line into this clip, away from its edges, to cut there.');
-                      }}
-                      aria-label="Split at the yellow line"
-                    >
-                      <GapH />
-                    </button>
-                  </>
-                )}
-                <button class="tl-btn" disabled={!canUndo} onClick={undo} aria-label="Undo">
-                  <Undo />
+                <button class="play" disabled={!!selClip && !!media[selClip.mediaId]?.adjust} aria-label="Replace this clip" onClick={() => set({ drawer: getState().drawer === 'replace' ? null : 'replace', tool: 'replace' })}>
+                  <ReplaceIcon />
                 </button>
-                <button class="tl-btn" disabled={!canRedo} onClick={redo} aria-label="Redo">
-                  <Redo />
+                <button class="tl-btn" disabled={!!selClip && media[selClip.mediaId]?.text !== undefined} aria-label="Reset the crop and the placement" onClick={() => (engine.pause(), resetTransform(selected), say('Reset'))}>
+                  <RotateL />
                 </button>
-                <div class="tl-grip" role="separator" aria-orientation="horizontal" aria-label="Pane divider: drag up or down to resize the preview and the timeline">
-                  <span aria-hidden="true">⇕</span>
-                </div>
+                <button class="tl-btn" disabled={prevT === undefined} onClick={() => goKey(prevT)} aria-label="Go to the previous keyframe or the first frame">
+                  <ArrowLeft />
+                </button>
+                {keyBtn}
+                <button class="tl-btn" disabled={nextT === undefined} onClick={() => goKey(nextT)} aria-label="Go to the next keyframe or the last frame">
+                  <ArrowRight />
+                </button>
               </>
             )}
+            <button class="tl-btn" disabled={!canUndo} onClick={undo} aria-label="Undo">
+              <Undo />
+            </button>
+            <button class="tl-btn" disabled={!canRedo} onClick={redo} aria-label="Redo">
+              <Redo />
+            </button>
+            <div class="tl-grip" role="separator" aria-orientation="horizontal" aria-label="Pane divider: drag up or down to resize the preview and the timeline">
+              <span aria-hidden="true">⇕</span>
+            </div>
           </>
-        ) : null}
+        )}
       </div>
       {fly &&
         createPortal(
@@ -1354,7 +1472,7 @@ export function Timeline() {
         </div>
       )}
       <div class="tl-wrap">
-        <div class="tl-scroll" ref={scroller} onScroll={onScroll} onPointerDown={boxDown} onPointerMove={boxMove} onPointerUp={boxUp} onPointerCancel={boxUp}>
+        <div class={`tl-scroll ${fit ? 'fit' : ''}`} ref={scroller} onScroll={onScroll} onPointerDown={boxDown} onPointerMove={boxMove} onPointerUp={boxUp} onPointerCancel={boxUp}>
           <div class="tl-inner" style={{ width: `${width}px`, minHeight: `${height}px` }} onClick={(e) => e.target === e.currentTarget && deselect()}>
             <div class="tl-ruler" style={{ height: `${RULER}px` }}>
               {ticks.map((t) => (
@@ -1365,6 +1483,16 @@ export function Timeline() {
             </div>
             <div class="tl-void" style={{ left: 0, width: `${padL}px` }} />
             <div class="tl-void" style={{ left: `${padL + Math.max(total, trimEnd) * pps}px`, right: 0 }} />
+            {fit &&
+              (() => {
+                // more lanes of the same size beyond the free ones, as many as the room shows (the first and the last are cut off by the edge)
+                const out: preact.JSX.Element[] = [];
+                const step = ROW + GAP;
+                for (let k = 1; tops[0]! - k * step + ROW > RULER && k < 40; k++) out.push(<div key={`pt${k}`} class="tl-lane pad" style={{ top: `${tops[0]! - k * step}px`, height: `${ROW}px` }} aria-hidden="true"><span class="tl-lane-name">{lanes[0]! + k}</span></div>);
+                const last = tops.length - 1;
+                for (let k = 1; tops[last]! + laneH[last]! + GAP + (k - 1) * step < viewH - 4 && k < 40; k++) out.push(<div key={`pb${k}`} class="tl-lane pad" style={{ top: `${tops[last]! + laneH[last]! + GAP + (k - 1) * step}px`, height: `${ROW}px` }} aria-hidden="true"><span class="tl-lane-name">{lanes[last]! - k}</span></div>);
+                return out;
+              })()}
             {lanes.map((track, row) => (
               <div key={track} data-track={track} class={`tl-lane ${move?.track === track ? 'target' : ''}`} style={{ top: `${rowTop(row)}px`, height: `${laneH[row]}px` }} onClick={(e) => laneTap(e, track)}>
                 <span class="tl-lane-name">{track}</span>
@@ -1420,13 +1548,14 @@ export function Timeline() {
               const baking = bakes[keyOf(c)];
               const kfMode = on && handles && multi.length === 0 && !moving;
               const rows = kfMode ? animatedRows(c) : [];
+              const rowH = rows.length > 1 ? Math.round(ROW * KROW) : ROW;
               const wave = audio ? waves[c.mediaId] : undefined;
               return (
                 <button
                   key={c.id}
                   role="option"
                   aria-selected={on}
-                  class={`strip-clip ${on ? 'on' : ''} ${inMulti ? 'multi' : ''} ${moving ? 'lifted' : ''} ${moving && fly ? 'flown' : ''} ${audio ? 'audio' : ''} ${m?.text ? 'texty' : ''} ${m?.solid ? 'solid' : ''} ${baking !== undefined ? 'baking' : ''} ${p !== undefined ? 'generating' : ''} ${on && handles && multi.length === 0 ? 'edit' : ''} ${slippable(m) ? 'vid' : ''} ${snapAt != null && Math.abs(c.at - snapAt) < 0.02 ? 'snap-l' : ''} ${snapAt != null && Math.abs(c.at + clipDuration(c) - snapAt) < 0.02 ? 'snap-r' : ''}`}
+                  class={`strip-clip ${on ? 'on' : ''} ${inMulti ? 'multi' : ''} ${moving ? 'lifted' : ''} ${moving && fly ? 'flown' : ''} ${audio ? 'audio' : ''} ${m?.text ? 'texty' : ''} ${m?.solid ? 'solid' : ''} ${m?.adjust ? 'adjust' : ''} ${baking !== undefined ? 'baking' : ''} ${p !== undefined ? 'generating' : ''} ${on && handles && multi.length === 0 ? 'edit' : ''} ${slippable(m) ? 'vid' : ''} ${snapAt != null && Math.abs(c.at - snapAt) < 0.02 ? 'snap-l' : ''} ${snapAt != null && Math.abs(c.at + clipDuration(c) - snapAt) < 0.02 ? 'snap-r' : ''}`}
                   style={{ left: `${padL + at * pps}px`, top: `${top}px`, width: `${w}px`, height: `${moving ? ROW : kfMode && rows.length > 1 ? laneH[row] : units[row]! < 1 ? laneH[row] : ROW}px`, ...(m?.solid ? { background: m.solid } : {}) }}
                   onPointerDown={down(i)}
                   onPointerMove={onMove}
@@ -1456,7 +1585,7 @@ export function Timeline() {
                       <Pie value={baking} size={Math.max(14, Math.min(22, ROW - 10))} />
                     </span>
                   )}
-                  {url && !m?.text && rows.length < 2 && <span class="strip-thumb" style={{ backgroundImage: `url("${url}")`, backgroundPosition: `${-((tr?.at ?? c.at) - c.at) * pps + ((c.start - start) / c.speed) * pps}px center` }} />}
+                  {url && !m?.text && rows.length < 2 && <span class="strip-thumb" style={{ backgroundImage: `url("${url}")`, backgroundPosition: `${((c.start - start) / c.speed) * pps}px center` }} />}
                   {!kfMode && ROW >= 30 && (
                     <span class="strip-time num">
                       {c.speed !== 1 ? `${c.speed}× · ` : ''}
@@ -1465,7 +1594,7 @@ export function Timeline() {
                   )}
                   {!kfMode && <span class="strip-label num">{(m?.name ?? '') + (p !== undefined ? ` (generating preview ${Math.round(p * 100)}%)` : '')}</span>}
                   {rows.map((r, k) => (
-                    <span key={r} class="kf-row" style={{ top: `${k * ROW}px`, height: `${ROW}px` }} aria-hidden="true">
+                    <span key={r} class="kf-row" style={{ top: `${k * rowH}px`, height: `${rowH}px` }} aria-hidden="true">
                       <span class="kf-line" />
                       <span class="kf-name" style={{ left: `${Math.max(22, Math.min(w - 74, playhead * pps - (padL + at * pps) + 10))}px` }}>{KEY_LABEL[r]}</span>
                       {rowTimes(c, r).map((t) => {
@@ -1476,6 +1605,15 @@ export function Timeline() {
                       })}
                     </span>
                   ))}
+                  {!kfMode && !moving && hasKeys(c) && (
+                    <span class="kf-row sum" style={{ top: 0, height: '100%' }} aria-hidden="true">
+                      {allKeyTimes(c).map((t) => {
+                        const x = ((t - start) / c.speed) * pps;
+                        if (x < -1 || x > w + 1) return null;
+                        return <i key={t} class="kf" style={{ left: `${x}px` }} />;
+                      })}
+                    </span>
+                  )}
                   {on && handles && !moving && (
                     <>
                       <span class="trim-h left" onPointerDown={trimDown(i, 'left')} onPointerMove={trimMove} onPointerUp={trimUp} onPointerCancel={trimUp} onClick={(e) => e.stopPropagation()} />

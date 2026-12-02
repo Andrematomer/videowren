@@ -33,47 +33,6 @@ const userTlH = (): number => {
   }
 };
 
-/** the box where a paste is done by hand: touch and hold, then Paste. That hands over every copied file at once, which the paste button of a web page cannot always read */
-function PasteCatcher() {
-  const open = useStore((s) => s.pasteCatch);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (open) window.setTimeout(() => box.current?.focus(), 50);
-  }, [open]);
-  if (!open) return null;
-  const close = () => set({ pasteCatch: false });
-  return (
-    <div class="paste-catch" onClick={close}>
-      <div class="paste-card" role="dialog" aria-label="Paste" onClick={(e) => e.stopPropagation()}>
-        <p>Tap the box, then tap <b>Paste</b>.</p>
-        <div
-          ref={box}
-          class="paste-box"
-          contentEditable
-          inputMode="none"
-          spellcheck={false}
-          autocapitalize="off"
-          role="textbox"
-          aria-label="Paste here"
-          onInput={(e) => ((e.currentTarget as HTMLElement).innerHTML = '')}
-          onPaste={(e) => {
-            e.preventDefault();
-            const dt = e.clipboardData;
-            close();
-            engine.pause();
-            void pasteFromEvent(dt).then((ok) => ok || say('The clipboard has no picture, video, sound or text.'));
-          }}
-        >
-          Paste here
-        </div>
-        <button class="cta ghost" onClick={close}>
-          Cancel
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export function App() {
   const ready = useStore((s) => s.ready);
   const hasClips = useStore((s) => s.project.clips.length > 0);
@@ -132,26 +91,13 @@ export function App() {
   // iPhone: coming back from the app switcher can leave the page shifted up (the bottom tabs cut off). When the app is shown again the page is put back
   // and its size is worked out afresh.
   useEffect(() => {
+    if (!isIOS) return; // only the iPhone needs this (on a computer it only makes the scroll bars flicker)
     const fix = () => {
       window.scrollTo(0, 0);
-      const root = document.documentElement;
       const a = document.querySelector('.app') as HTMLElement | null;
       if (!a) return;
-      // the page is laid out and painted again from scratch: the size of the html element is nudged, the app is taken out of the layout for a moment
-      // (a forced reflow in between) and put back, and the window is told it was resized
-      root.style.height = 'calc(100% + 1px)';
-      a.style.display = 'none';
-      void a.offsetHeight;
-      a.style.display = '';
       a.style.height = 'calc(100% + 0.5px)';
-      window.dispatchEvent(new Event('resize'));
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          root.style.height = '';
-          a.style.height = '';
-          window.dispatchEvent(new Event('resize'));
-        }),
-      );
+      requestAnimationFrame(() => (a.style.height = ''));
     };
     const back = () => {
       if (document.visibilityState === 'hidden') return;
@@ -442,7 +388,6 @@ export function App() {
   return (
     <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${turn ? (turn > 0 ? 'turned-cw' : 'turned-ccw') : ''}`} style={{ '--tl-h': `${tlH}px` } as Record<string, string>}>
       <FilePicker />
-      <PasteCatcher />
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}
       {aimAt && lift() > 0 && <AimLine from={aimAt} />}
       {locked && <div class="lock-veil" />}
@@ -520,7 +465,7 @@ function Empty({ onEnter }: { onEnter: () => void }) {
       <h1>VideoWren</h1>
       <p class="slogan">A mobile video editor that fits in your pocket.</p>
       <p>Stack videos, pictures, text and sound on layers, then trim, crop, grade and time them on a real timeline. Small, offline and free. Everything happens on this device: no upload, no account, no watermark, and no trackers or analytics.</p>
-      {!isMobile && <p class="note-mobile">VideoWren is optimized for mobile devices. It works here, but it is made for a phone.</p>}
+      {!isMobile && <p class="note-mobile">VideoWren is designed for touch-screen mobile devices. It works here too, but expect the layout to be built around a phone.</p>}
       <div class="welcome-buttons">
         {!isMobile && (
           <button class="cta" onClick={() => setQr(true)}>

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { discardProject, setPrefs, useStore } from '../store.ts';
+import { DEFAULT_PREFS, discardProject, setPrefs, toast, useStore } from '../store.ts';
 import { hapticSupported, haptic } from '../haptic.ts';
 import { Plain } from './Fold.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -93,6 +93,19 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </div>
         </Plain>
       )}
+
+      <Plain title="Reset">
+        <button
+          class="btn"
+          disabled={JSON.stringify(prefs) === JSON.stringify(DEFAULT_PREFS)}
+          onClick={() => {
+            setPrefs({ ...DEFAULT_PREFS });
+            toast('Settings are back to their defaults.');
+          }}
+        >
+          Reset settings
+        </button>
+      </Plain>
 
       <Plain title="Project">
         {!confirm ? (

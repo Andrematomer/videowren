@@ -219,6 +219,11 @@ export const TypeIcon = ({ size }: { size?: number }) => (
     <path d="M12 4v16M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2M9 20h6" />
   </I>
 );
+export const SlidersIcon = ({ size }: { size?: number }) => (
+  <I size={size}>
+    <path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4" />
+  </I>
+);
 export const PaletteIcon = ({ size }: { size?: number }) => (
   <I size={size}>
     <path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z" />
@@ -264,14 +269,14 @@ export const Maximize = ({ size }: { size?: number }) => (
     <rect x="8" y="8" width="8" height="8" rx="1" />
   </I>
 );
-export const ArrowLeftToLine = ({ size }: { size?: number }) => (
+export const ArrowLeft = ({ size }: { size?: number }) => (
   <I size={size}>
-    <path d="M3 19V5M13 6l-6 6 6 6M7 12h14" />
+    <path d="M19 12H5M12 19l-7-7 7-7" />
   </I>
 );
-export const ArrowRightToLine = ({ size }: { size?: number }) => (
+export const ArrowRight = ({ size }: { size?: number }) => (
   <I size={size}>
-    <path d="M17 12H3M11 18l6-6-6-6M21 5v14" />
+    <path d="M5 12h14M12 5l7 7-7 7" />
   </I>
 );
 /** lucide "diamond" (a keyframe); filled yellow when the yellow line is on a key */

@@ -30,6 +30,8 @@ export interface MediaInfo {
   textBox?: { l: number; t: number; r: number; b: number };
   /** set when the picture is a plain color (an "empty" clip) */
   solid?: string;
+  /** an adjustment layer: no picture of its own, its look and effects change everything on the lanes below it */
+  adjust?: boolean;
 }
 
 export interface Grade {
@@ -44,11 +46,13 @@ export interface Grade {
 /** picture effects, 0 = off (and not computed at all); vignette, emboss and color split run -1..1 (the sign flips the light, or the split to the other axis), the others 0..1 */
 export interface Fx {
   vignette: number;
-  blur: number;
-  sharpen: number;
+  /** -1 (blurred) .. 1 (sharp); 0 is as shot */
+  sharpness: number;
   pixelate: number;
   chroma: number;
   emboss: number;
+  /** 0..1: oversaturated, crunchy, blocky */
+  deepfry: number;
 }
 
 export interface Crop {
@@ -69,7 +73,7 @@ export interface XfKey {
   view: View;
   crop: Crop;
 }
-export type KeyName = 'volume' | 'opacity' | 'brightness' | 'contrast' | 'saturation' | 'warmth' | 'hue' | 'vignette' | 'blur' | 'sharpen' | 'pixelate' | 'chroma' | 'emboss';
+export type KeyName = 'volume' | 'opacity' | 'brightness' | 'contrast' | 'saturation' | 'warmth' | 'hue' | 'vignette' | 'sharpness' | 'pixelate' | 'chroma' | 'emboss' | 'deepfry';
 /** the keyframes of a clip: between keys values ease in and out; before the first and after the last key they hold */
 export interface Keys {
   xf?: XfKey[];

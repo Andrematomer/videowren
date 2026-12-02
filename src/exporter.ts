@@ -19,7 +19,7 @@ import { audioBitrate, videoBitrate } from './bitrate.ts';
 import { mediaEntry, mediaFullBitmap } from './media.ts';
 import { neverLoud, resolveClip, volumeAtTime } from './keys.ts';
 import { outputSize } from './geometry.ts';
-import { drawLayer } from './layers.ts';
+import { applyAdjustment, drawLayer } from './layers.ts';
 import { resample, timeStretch } from './stretch.ts';
 import { awakeForJob } from './wake.ts';
 import { activeAt, clipDuration, planParts, sourceAt, sourceTimeAt, totalOf, type Part } from './timeline.ts';
@@ -328,6 +328,10 @@ export async function exportProject(
             if (project.media[clip.mediaId]?.kind === 'audio') continue;
             const o = { outW, outH, view: clip.view, keepBackground: true };
             const look = { opacity: clip.opacity, grade: clip.grade, fx: clip.fx, hq: true, crop: clip.crop };
+            if (project.media[clip.mediaId]?.adjust) {
+              applyAdjustment(ctx, outW, outH, look);
+              continue;
+            }
             if (src.imageId) {
               const img = await exportImage(src.imageId);
               if (img) drawLayer(ctx, img, img.width, img.height, look, o);
@@ -405,6 +409,10 @@ export async function exportFrame(project: Project, getBlob: (mediaId: string) =
       if (!media || media.kind === 'audio') continue;
       const o = { outW, outH, view: clip.view, keepBackground: true };
       const look = { opacity: clip.opacity, grade: clip.grade, fx: clip.fx, hq: true, crop: clip.crop };
+      if (media.adjust) {
+        applyAdjustment(ctx, outW, outH, look);
+        continue;
+      }
       if (media.kind === 'image') {
         const image = await exportImage(clip.mediaId);
         if (image) drawLayer(ctx, image, image.width, image.height, look, o);

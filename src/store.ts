@@ -4,13 +4,13 @@ import { ASPECT_VALUE, IDENTITY_VIEW, baseScale, fillZoom, nearestAspect, normAn
 import { autoOutline, renderSolid, renderText } from './text.ts';
 import { IMAGE_MAX_SECONDS, decodeImage, dropAllMedia, dropMedia, isAudioFile, isImageFile, probeAudio, mediaBlob, newId, probeImage, probeVideo, registerMedia, setPhotoPreviewPx, UnsupportedMediaError } from './media.ts';
 import { setAwakeMode } from './wake.ts';
-import { isIOS } from './install.ts';
 import { computePeaks } from './wave.ts';
 import { onProxyProgress, onProxyWork, queueProxy, setProxyOrder } from './proxy.ts';
 import { clearSaved, loadSaved, requestPersistence, saveMedia, saveProject } from './persist.ts';
 import { applyPatch, resolveClip, sameKey, splitKeys, srcTime, toggleValueKey, toggleXfKey, clean as cleanKeys } from './keys.ts';
 import { activeAt, clipDuration, clipEnd, endOfTrack, overwriteOverlaps, freeTrack, laneRemovable, optimizeLanes, removeLane as removeLaneFrom, resolveOverlaps, settleAt, MAX_SPEED, MIN_CLIP, MIN_SPEED, removeGap as removeGapFrom, stackTracks, totalOf, type Gap } from './timeline.ts';
-import { DEFAULT_SETTINGS, emptyProject, type Clip, type ExportSettings, type MediaInfo, type Project, type View } from './types.ts';
+import { NO_FX } from './layers.ts';
+import { DEFAULT_SETTINGS, emptyProject, type Clip, type Fx, type ExportSettings, type MediaInfo, type Project, type View } from './types.ts';
 
 export type Tool = 'replace' | 'speed' | 'sound' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline';
 export type Sheet = 'none' | 'export' | 'settings' | 'canvas' | 'help' | 'import';
@@ -56,7 +56,6 @@ export interface State {
   /** an Import card is being carried over the app */
   carrying: false | 'tray' | 'strip';
   /** the box that takes a paste by hand (the clipboard could not be read by the button) is open */
-  pasteCatch: boolean;
   /** a voice is being recorded onto the timeline; the take began at `at` seconds */
   recording: { at: number } | null;
   /** the crop handles are shown on the preview */
@@ -128,7 +127,6 @@ let state: State = {
   tray: [],
   micOn: false,
   carrying: false,
-  pasteCatch: false,
   recording: null,
   boxMode: false,
   textEdit: null,
@@ -374,19 +372,33 @@ export function setTrim(index: number, start: number, end: number): void {
 }
 
 /** Moves a clip on the timeline: new start time and lane. */
+/** strips that were dropped before time zero: everything moves later so the first strip starts at 0:00 again (and the yellow line moves with the footage) */
+function shiftToZero(clips: Clip[]): { clips: Clip[]; by: number } {
+  const lo = clips.reduce((m, c) => Math.min(m, c.at), 0);
+  if (lo > -1e-6) return { clips, by: 0 };
+  const by = Math.round(-lo * 100) / 100;
+  return { clips: clips.map((c) => ({ ...c, at: Math.round((c.at + by) * 100) / 100 })), by };
+}
+
 export function moveClipTo(index: number, at: number, track: number): void {
   const c = state.project.clips[index];
   if (!c) return;
-  const when = Math.max(0, Math.round(at * 100) / 100);
+  const when = Math.round(at * 100) / 100; // may be before 0: it is evened out below
   // dropped on top of another strip: it goes to the next free lane instead
   const others = state.project.clips.filter((_, i) => i !== index);
   const dur = clipDuration(c);
-  const flush = settleAt(others, at, dur, track);
+  const flush = settleAt(others, at, dur, track, -Infinity);
   const next = { at: flush ?? when, track };
   if (next.at === c.at && next.track === c.track) return;
   // dropped on another strip: this one goes to the next lane out, and whatever it lands on is pushed out in turn
   // dropped on another strip: the strip underneath is trimmed (dragging cuts, it does not push)
-  edit((p) => ({ ...p, clips: overwriteOverlaps(p.clips.map((x, i) => (i === index ? { ...x, ...next } : x)), [c.id], newId) }), { key: `move:${index}` });
+  let by = 0;
+  edit((p) => {
+    const r = shiftToZero(overwriteOverlaps(p.clips.map((x, i) => (i === index ? { ...x, ...next } : x)), [c.id], newId));
+    by = r.by;
+    return { ...p, clips: r.clips };
+  }, { key: `move:${index}` });
+  if (by) set({ playhead: Math.round((state.playhead + by) * 100) / 100 });
   const ni = state.project.clips.findIndex((x) => x.id === c.id);
   if (ni !== index && ni >= 0) set({ selected: ni }); // strips that were covered are gone: the index moved
 }
@@ -421,15 +433,18 @@ export function moveMulti(index: number, at: number, track: number): void {
   const ids = targets().map((i) => state.project.clips[i]!.id);
   const group = state.project.clips.filter((c) => ids.includes(c.id));
   let dAt = at - lead.at;
-  dAt = Math.max(dAt, -Math.min(...group.map((c) => c.at)));
   const dTrack = track - lead.track;
   if (Math.abs(dAt) < 1e-6 && dTrack === 0) return;
+  let by = 0;
   edit((p) => {
     const order = [...group].sort((a, b) => Math.abs(a.track) - Math.abs(b.track) || a.at - b.at).map((c) => c.id);
-    const moved = p.clips.map((c) => (ids.includes(c.id) ? { ...c, at: Math.max(0, Math.round((c.at + dAt) * 100) / 100), track: c.track + dTrack } : c));
+    const moved = p.clips.map((c) => (ids.includes(c.id) ? { ...c, at: Math.round((c.at + dAt) * 100) / 100, track: c.track + dTrack } : c));
     void order;
-    return { ...p, clips: overwriteOverlaps(moved, ids, newId) };
+    const r = shiftToZero(overwriteOverlaps(moved, ids, newId));
+    by = r.by;
+    return { ...p, clips: r.clips };
   }, { key: 'move:multi' });
+  if (by) set({ playhead: Math.round((state.playhead + by) * 100) / 100 });
   const ni = state.project.clips.findIndex((x) => x.id === lead.id);
   if (ni >= 0 && ni !== state.selected) set({ selected: ni });
 }
@@ -587,7 +602,7 @@ export async function addTextClip(mode: AddMode = 'playhead', text = 'Text'): Pr
   const index = state.project.clips.length - (replace ? 1 : 0);
   edit((p) => ({ ...p, media: { ...p.media, [info.id]: info }, clips: [...p.clips.filter((c) => c.id !== replace), clip] }));
   selectClip(index);
-  set({ drawer: 'text', tool: 'text' });
+  set({ drawer: null, handles: true });
 }
 
 /** Changes the text, color, font or outline of a text clip. The picture is drawn again; its size on the canvas stays. */
@@ -638,6 +653,28 @@ export async function addSolid(color: string, mode: AddMode = 'playhead'): Promi
   edit((p) => ({ ...p, media: { ...p.media, [id]: info }, clips: [...p.clips.filter((c) => c.id !== replace), clip] }));
   selectClip(index);
   set({ drawer: 'color', tool: 'color' });
+}
+
+/**
+ * An adjustment layer: a strip with no picture whose Look and Effects apply to everything on the lanes below it, for as long as it lasts.
+ * It starts at the yellow line, on a new lane above everything, and runs to the end of the timeline (or the length of a picture).
+ */
+export async function addAdjustment(): Promise<void> {
+  const o = outputSize(state.project);
+  const r = await renderSolid('#000000', 16, Math.max(2, Math.round((16 * o.h) / o.w)));
+  const id = newId();
+  registerMedia(id, r.blob, null, { name: 'Adjustment', bitmap: r.bitmap });
+  void saveMedia(id, { blob: r.blob, name: 'Adjustment', thumb: null });
+  const info: MediaInfo = { id, name: 'Adjustment', duration: IMAGE_MAX_SECONDS, width: r.width, height: r.height, hasAudio: false, kind: 'image', adjust: true };
+  const clips = state.project.clips;
+  const at = Math.round(state.playhead * 100) / 100;
+  const dur = Math.max(state.prefs.imageSeconds, Math.round((totalOf(clips) - at) * 100) / 100);
+  const track = clips.reduce((m, c) => Math.max(m, c.track), 0) + 1;
+  const clip: Clip = { id: newId(), mediaId: id, start: 0, end: dur, speed: 1, view: { ...IDENTITY_VIEW }, volume: 1, keepPitch: true, at, track };
+  const index = clips.length;
+  edit((p) => ({ ...p, media: { ...p.media, [id]: info }, clips: [...p.clips, clip] }));
+  selectClip(index);
+  set({ sheet: 'none', handles: true, drawer: 'effects', tool: 'effects' });
 }
 
 export function setSolidColor(index: number, color: string): Promise<void> {
@@ -797,7 +834,7 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
       used.add(file);
       prepared.delete(file);
       media[id] = info;
-      const base = audio ? -1 : 0;
+      const base = audio ? state.project.clips.reduce((m, c) => Math.min(m, c.track), state.project.clips.length ? Infinity : 0) : 0; // sounds start on the lowest lane in use
       const end = image ? Math.min(info.duration, state.prefs.imageSeconds) : info.duration;
       let at: number;
       let track = base;
@@ -847,7 +884,16 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
     for (const [group, dir, from] of groups) {
       if (group.length === 0) continue;
       let t: number = from;
-      for (let i = 0; i < 200 && clash(t, group); i++) t += dir;
+      if (!placed && dir === -1) {
+        // sounds: the lowest lane in use if it is free there, else one step up at a time, else a new lane at the bottom
+        const lo = state.project.clips.length ? state.project.clips.reduce((m, c) => Math.min(m, c.track), Infinity) : 0;
+        const hi = state.project.clips.length ? state.project.clips.reduce((m, c) => Math.max(m, c.track), -Infinity) : 0;
+        t = lo - 1;
+        for (let x = lo; x <= hi; x++) if (!clash(x, group)) {
+          t = x;
+          break;
+        }
+      } else for (let i = 0; i < 200 && clash(t, group); i++) t += dir;
       for (const c of group) c.track = t;
     }
   }
@@ -872,6 +918,19 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
 
 /** Brings a clip saved by an older version up to the current shape. */
 function normalizeClip(raw: Clip): Clip {
+  // older projects had separate Blur and Sharpen (0..1): they became one Sharpness slider (a blur of 0.25 is its -100)
+  const old = raw.fx as unknown as { blur?: number; sharpen?: number; sharpness?: number; deepfry?: number } | undefined;
+  if (old && old.sharpness === undefined) {
+    const sharpness = (old.sharpen ?? 0) > 0 ? Math.min(1, old.sharpen!) : -Math.min(1, (old.blur ?? 0) / 0.25);
+    const { blur: _b, sharpen: _s, ...rest } = old;
+    void _b, void _s;
+    raw = { ...raw, fx: { ...NO_FX, ...rest, sharpness, deepfry: old.deepfry ?? 0 } as Fx };
+  }
+  if (raw.keys?.p && ('blur' in raw.keys.p || 'sharpen' in raw.keys.p)) {
+    const { blur: _b, sharpen: _s, ...p } = raw.keys.p as Record<string, unknown>;
+    void _b, void _s;
+    raw = { ...raw, keys: { ...raw.keys, p: p as NonNullable<Clip['keys']>['p'] } };
+  }
   const o = raw as unknown as { view?: Clip['view']; rotation?: number; muted?: boolean; volume?: number; keepPitch?: boolean };
   return {
     ...raw,
@@ -1074,9 +1133,6 @@ export async function pasteFromEvent(dt: DataTransfer | null, mode: AddMode = 't
 
 /** Pastes what is on the clipboard: a picture, video or sound becomes media, plain text becomes a text clip. */
 export async function pasteClipboard(mode: AddMode, toTray = false): Promise<void> {
-  // an iPhone's clipboard button hands over at most the first copied file and shows its own Paste bubble first, which only gets in the way:
-  // it goes straight to the paste box, where a real paste brings every copied file
-  if (isIOS) return void set({ pasteCatch: true });
   try {
     if (navigator.clipboard?.read) {
       const items = await navigator.clipboard.read();
@@ -1106,11 +1162,8 @@ export async function pasteClipboard(mode: AddMode, toTray = false): Promise<voi
       const t = (await navigator.clipboard.readText()).trim();
       if (t) return void (await addTextClip(mode, t));
     }
-    // several copied files are not always handed over to a button (only a real paste gives them all): a box opens where the paste is done by hand
-    if (typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches) toast('Nothing readable on the clipboard. For copied files, press Ctrl+V (Cmd+V) instead.');
-    else set({ pasteCatch: true });
+    toast('Nothing readable on the clipboard. For copied files, press Ctrl+V (Cmd+V) instead.');
   } catch {
-    if (typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches) toast("The clipboard could not be read. Allow pasting when the browser asks, then try again.");
-    else set({ pasteCatch: true });
+    toast('The clipboard could not be read. Allow pasting when the browser asks, then try again.');
   }
 }

@@ -2,7 +2,7 @@ import { NO_FX, NO_GRADE } from './layers.ts';
 import type { Clip, Crop, Fx, Grade, Key, KeyName, Keys, View, XfKey } from './types.ts';
 
 /** every single value that can be animated, in the order the rows are stacked on the strip */
-export const KEY_NAMES: KeyName[] = ['volume', 'opacity', 'brightness', 'contrast', 'saturation', 'warmth', 'hue', 'vignette', 'blur', 'sharpen', 'pixelate', 'chroma', 'emboss'];
+export const KEY_NAMES: KeyName[] = ['volume', 'opacity', 'brightness', 'contrast', 'saturation', 'warmth', 'hue', 'vignette', 'sharpness', 'pixelate', 'chroma', 'emboss', 'deepfry'];
 
 /** the name on a strip row and in the tabs */
 export const KEY_LABEL: Record<KeyName | 'xf', string> = {
@@ -11,19 +11,19 @@ export const KEY_LABEL: Record<KeyName | 'xf', string> = {
   opacity: 'Opacity',
   brightness: 'Brightness',
   contrast: 'Contrast',
-  saturation: 'Color',
+  saturation: 'Saturation',
   warmth: 'Warmth',
   hue: 'Hue',
   vignette: 'Vignette',
-  blur: 'Blur',
-  sharpen: 'Sharpen',
+  sharpness: 'Sharpness',
   pixelate: 'Pixelate',
   chroma: 'Color split',
   emboss: 'Emboss',
+  deepfry: 'Deepfry',
 };
 
 const GRADE_KEYS = ['brightness', 'contrast', 'saturation', 'warmth', 'hue'] as const;
-const FX_KEYS = ['vignette', 'blur', 'sharpen', 'pixelate', 'chroma', 'emboss'] as const;
+const FX_KEYS = ['vignette', 'sharpness', 'pixelate', 'chroma', 'emboss', 'deepfry'] as const;
 const ZERO: Crop = { l: 0, t: 0, r: 0, b: 0 };
 
 /** smooth in and out: a key is left slowly, the next one is reached slowly */
@@ -88,7 +88,7 @@ function withStatic(c: Clip, n: KeyName, v: number): Clip {
     return { ...c, grade: g.brightness || g.contrast || g.saturation || g.warmth || g.hue ? g : undefined };
   }
   const f = { ...NO_FX, ...c.fx, [n]: v } as Fx;
-  return { ...c, fx: f.vignette || f.blur || f.sharpen || f.pixelate || f.chroma || f.emboss ? f : undefined };
+  return { ...c, fx: f.vignette || f.sharpness || f.pixelate || f.chroma || f.emboss || f.deepfry ? f : undefined };
 }
 
 const cache = new WeakMap<Clip, { tl: number; out: Clip }>();

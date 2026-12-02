@@ -3658,39 +3658,6 @@ button.tl-time.tap {
   letter-spacing: 0.06em;
 }
 
-.paste-catch {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: grid;
-  place-items: center;
-  background: rgba(0, 0, 0, 0.55);
-  padding: 24px;
-}
-.paste-card {
-  width: min(340px, 100%);
-  background: var(--surface);
-  border-radius: 18px;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  text-align: center;
-}
-.paste-card p {
-  margin: 0;
-}
-.paste-box {
-  min-height: 90px;
-  border-radius: 14px;
-  border: 2px dashed var(--accent);
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  -webkit-user-select: text;
-  user-select: text;
-  outline: none;
-}
 
 
 /* ---- keyframes ---- */
@@ -3723,19 +3690,19 @@ button.tl-time.tap {
 .kf {
   position: absolute;
   top: 50%;
-  width: 13px;
-  height: 13px;
-  margin: -6.5px 0 0 -6.5px;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
   transform: rotate(45deg);
   background: #ffe600;
-  border: 1.5px solid rgba(80, 60, 0, 0.9);
+  border: 1px solid rgba(80, 60, 0, 0.9);
   box-sizing: border-box;
   box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
 .kf.hit {
   background: #fff;
-  box-shadow: 0 0 0 2px #ffe600, 0 0 6px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 0 1.5px #ffe600, 0 0 4px rgba(0, 0, 0, 0.6);
 }
 .strip-clip.edit .strip-thumb {
   opacity: 0.55;
@@ -3820,5 +3787,45 @@ button.tl-time.tap {
   width: 100%;
   height: 100%;
   z-index: 6;
+  pointer-events: none;
+}
+
+/* everything in use is on screen: no vertical scrolling, the free lanes at the ends are cut off by the edge */
+.tl-scroll.fit {
+  overflow-y: hidden;
+}
+.tl-lane.pad {
+  opacity: 0.7;
+}
+
+/* an adjustment layer has no picture: it is striped */
+.strip-clip.adjust {
+  background: repeating-linear-gradient(135deg, #3c5d6e 0 6px, #34505f 6px 12px);
+}
+
+/* typing a text on the picture: a field in the units of the 120 px font, scaled to the letters on screen */
+.text-edit {
+  position: absolute;
+  transform-origin: center center;
+  pointer-events: none;
+  z-index: 4;
+}
+.text-edit textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  text-align: center;
+  white-space: pre;
+  -webkit-text-fill-color: transparent;
+  -webkit-user-select: text;
+  user-select: text;
   pointer-events: none;
 }

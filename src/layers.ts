@@ -7,10 +7,13 @@ export const NO_GRADE: Grade = { brightness: 0, contrast: 0, saturation: 0, warm
 
 export const isGraded = (g?: Grade): g is Grade => !!g && (g.brightness !== 0 || g.contrast !== 0 || g.saturation !== 0 || g.warmth !== 0 || (g.hue ?? 0) !== 0);
 
-export const NO_FX: Fx = { vignette: 0, blur: 0, sharpen: 0, pixelate: 0, chroma: 0, emboss: 0 };
+export const NO_FX: Fx = { vignette: 0, sharpness: 0, pixelate: 0, chroma: 0, emboss: 0, deepfry: 0 };
+
+/** the blur of a full -100 on the Sharpness slider (it was the 25 of the old Blur slider) */
+const BLUR_AT_MIN = 0.25;
 
 /** true when at least one effect is on: with all of them at 0 the picture never goes through the shader for effects */
-export const isFx = (f?: Fx): f is Fx => !!f && (f.vignette !== 0 || f.blur > 0 || f.sharpen > 0 || f.pixelate > 0 || f.chroma !== 0 || f.emboss !== 0);
+export const isFx = (f?: Fx): f is Fx => !!f && (f.vignette !== 0 || f.sharpness !== 0 || f.pixelate > 0 || f.chroma !== 0 || f.emboss !== 0 || f.deepfry > 0);
 
 /** Pure per-pixel colour maths (the same as the shader), rgb 0..1. Used by tests. */
 export function gradePixel(rgb: [number, number, number], g: Grade): [number, number, number] {
@@ -50,18 +53,20 @@ vec4 T(vec2 q){return e1.y>0.?B(q,e1.y*.06):S(q);}
 void main(){
 vec2 k=vec2(1.,px.y/px.x);
 vec2 p=uv;
+if(e1.z>0.){float n=mix(1100.,150.,e1.z);vec2 cells=vec2(n,n*px.x/px.y);p=(floor(p*cells)+.5)/cells;}
 if(e2.x>0.){float n=mix(220.,10.,sqrt(e2.x));vec2 cells=vec2(n,n*px.x/px.y);p=(floor(p*cells)+.5)/cells;}
 vec4 c;
 if(e2.y!=0.){vec2 o=e2.y>0.?vec2(e2.y*.12,0.):vec2(0.,-e2.y*.12*k.y);vec4 a=T(p+o);vec4 m=T(p);vec4 d=T(p-o);c=vec4(a.r,m.g,d.b,m.a);}else c=T(p);
-if(e1.w>0.){vec2 so=vec2(.0018)*k;vec4 bl=(S(p+vec2(so.x,0.))+S(p-vec2(so.x,0.))+S(p+vec2(0.,so.y))+S(p-vec2(0.,so.y)))*.25;c.rgb+=(c.rgb-bl.rgb)*e1.w*2.;}
+if(e1.w>0.||e1.z>0.){vec2 so=vec2(.0022)*k;vec4 bl=(S(p+vec2(so.x,0.))+S(p-vec2(so.x,0.))+S(p+vec2(0.,so.y))+S(p-vec2(0.,so.y)))*.25;c.rgb+=(c.rgb-bl.rgb)*(e1.w*7.+e1.z*3.);}
 c.rgb=clamp(c.rgb,0.,c.a);
 vec3 r=c.a>0.0?c.rgb/c.a:c.rgb;
 r+=vec3(g.x*.5+g.w*.12,g.x*.5,g.x*.5-g.w*.12);
 r=(r-.5)*(1.+g.y)+.5;
 float y=dot(r,W);
 r=clamp(vec3(y)+(r-vec3(y))*(1.+g.z),0.,1.);
+if(e1.z>0.){r=clamp((r-.5)*(1.+e1.z*1.5)+.5,0.,1.);float y2=dot(r,W);r=clamp(vec3(y2)+(r-vec3(y2))*(1.+e1.z*3.5),0.,1.);float lv=mix(255.,9.,e1.z*e1.z);r=floor(r*lv+.5)/lv;}
 if(e2.w!=0.){float ha=e2.w*3.14159265;float hc=cos(ha);float hs=sin(ha);mat3 hm=mat3(.213+.787*hc-.213*hs,.213-.213*hc+.143*hs,.213-.213*hc-.787*hs,.715-.715*hc-.715*hs,.715+.285*hc+.14*hs,.715-.715*hc+.715*hs,.072-.072*hc+.928*hs,.072-.072*hc-.283*hs,.072+.928*hc+.072*hs);r=clamp(hm*r,0.,1.);}
-if(e2.z!=0.){vec2 eo=vec2(.0022)*k;float sg=e2.z>0.?1.:-1.;float am=abs(e2.z);float emb=(dot(S(p-eo).rgb,W)-dot(S(p+eo).rgb,W))*sg;r=clamp(mix(r,vec3(.5),am*.55)+vec3(emb*am*3.),0.,1.);}
+if(e2.z!=0.){vec2 eo=vec2(.0022)*k;float sg=e2.z>0.?1.:-1.;float am=abs(e2.z);float emb=(dot(S(p-eo).rgb,W)-dot(S(p+eo).rgb,W))*sg;float ye=dot(r,W);r=clamp(vec3(ye)+(r-vec3(ye))*(1.+am*1.8),0.,1.);r=clamp(mix(r,vec3(.5),am*.55)+vec3(emb*am*3.),0.,1.);}
 if(e1.x!=0.){vec2 vu=(uv-cr.xy)/max(vec2(1.-cr.x-cr.z,1.-cr.y-cr.w),vec2(.001));float m=smoothstep(.2,1.,distance(vu,vec2(.5))*1.4142)*abs(e1.x)*.95;r=e1.x>0.?r*(1.-m):mix(r,vec3(1.),m);}
 gl_FragColor=vec4(r*c.a,c.a);}`;
 
@@ -138,12 +143,13 @@ function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, h
     gl.bindTexture(gl.TEXTURE_2D, s.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src as TexImageSource);
     gl.uniform4f(s.loc, g.brightness, g.contrast, g.saturation, g.warmth);
-    gl.uniform4f(s.e1, fx.vignette, fx.blur, 0, fx.sharpen);
+    const blur = fx.sharpness < 0 ? -fx.sharpness * BLUR_AT_MIN : 0;
+    gl.uniform4f(s.e1, fx.vignette, blur, fx.deepfry, fx.sharpness > 0 ? fx.sharpness : 0);
     gl.uniform4f(s.e2, fx.pixelate, fx.chroma, fx.emboss, g.hue ?? 0);
     // the vignette is measured on the part that stays after cropping, so a crop never cuts it away
     gl.uniform4f(s.cr, crop?.l ?? 0, crop?.t ?? 0, crop?.r ?? 0, crop?.b ?? 0);
     // the preview blurs with few samples to stay fast; the export uses 2x (light blur) to 4x (strong blur) as many
-    gl.uniform1f(s.rings, hq ? Math.round(2 * (2 + 2 * fx.blur)) : 2);
+    gl.uniform1f(s.rings, hq ? Math.round(2 * (2 + 2 * blur)) : 2);
     gl.uniform2f(s.px, 1 / gw, 1 / gh);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return { img: s.canvas as CanvasImageSource, w: gw, h: gh };
@@ -159,6 +165,23 @@ export interface LayerLook {
   /** export quality: more blur samples */
   hq?: boolean;
   crop?: Clip['crop'];
+}
+
+let snapCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+
+/** An adjustment layer: everything drawn so far goes through the look and effects of the clip, and is mixed back in by its opacity. */
+export function applyAdjustment(ctx: Ctx2D, w: number, h: number, look: LayerLook): void {
+  if (!isGraded(look.grade) && !isFx(look.fx)) return;
+  if (!snapCanvas) snapCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : document.createElement('canvas');
+  if (snapCanvas.width !== w || snapCanvas.height !== h) {
+    snapCanvas.width = w;
+    snapCanvas.height = h;
+  }
+  const sc = snapCanvas.getContext('2d') as Ctx2D;
+  sc.setTransform(1, 0, 0, 1, 0, 0);
+  sc.clearRect(0, 0, w, h);
+  sc.drawImage(ctx.canvas as CanvasImageSource, 0, 0, w, h);
+  drawLayer(ctx, snapCanvas as CanvasImageSource, w, h, { opacity: look.opacity, grade: look.grade, fx: look.fx, hq: look.hq }, { outW: w, outH: h, view: { x: 0, y: 0, zoom: 1, rot: 0 }, keepBackground: true });
 }
 
 /** Draws one clip's picture with its own opacity, colour grade and crop on top of what is on the canvas. */
