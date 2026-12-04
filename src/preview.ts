@@ -1,4 +1,5 @@
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
+import { connectAfx, isAfx, type AfxChain } from './audiofx.ts';
 import { bakedAudio, keyOf } from './bake.ts';
 import { applyAdjustment, drawLayer } from './layers.ts';
 import { neverLoud, resolveClip, volumeAtTime } from './keys.ts';
@@ -58,6 +59,10 @@ interface Sound {
   src: AudioBufferSourceNode;
   gain: GainNode;
   key: string;
+  /** the effects chain, when the strip has sound effects */
+  chain?: AfxChain;
+  /** every node of the effects chain's start, so it can be cut loose */
+  tap?: GainNode;
 }
 
 /**
@@ -697,6 +702,7 @@ export class PreviewEngine {
       }
       s.src.disconnect();
       s.gain.disconnect();
+      s.tap?.disconnect();
     }
     this.sounds.clear();
     this.pending.clear();
@@ -708,7 +714,7 @@ export class PreviewEngine {
     const active = new Set(activeAt(clips, t).map((i) => clips[i]!.id));
     for (const [id, s] of this.sounds) {
       const c = clips.find((x) => x.id === id);
-      if (!c || !active.has(id) || s.key !== keyOf(c)) {
+      if (!c || !active.has(id) || s.key !== keyOf(c) || isAfx(c.afx) !== !!s.chain) {
         try {
           s.src.stop();
         } catch {
@@ -716,8 +722,12 @@ export class PreviewEngine {
         }
         s.src.disconnect();
         s.gain.disconnect();
+        s.tap?.disconnect();
         this.sounds.delete(id);
-      } else s.gain.gain.value = volumeAtTime(c, t);
+      } else {
+        s.gain.gain.value = volumeAtTime(c, t);
+        if (s.chain && c.afx) s.chain.set(c.afx);
+      }
     }
     const actx = this.actx;
     if (!actx) return;
@@ -736,10 +746,17 @@ export class PreviewEngine {
         const gain = actx.createGain();
         gain.gain.value = volumeAtTime(now, this.tl);
         src.buffer = buf;
-        src.connect(gain).connect(this.out());
+        src.connect(gain);
+        let chain: AfxChain | undefined;
+        let tap: GainNode | undefined;
+        if (isAfx(now.afx)) {
+          tap = actx.createGain();
+          gain.connect(tap);
+          chain = connectAfx(actx, tap, this.out(), now.afx);
+        } else gain.connect(this.out());
         const offset = this.tl - now.at;
         if (offset < buf.duration) src.start(0, offset);
-        this.sounds.set(c.id, { src, gain, key });
+        this.sounds.set(c.id, { src, gain, key, chain, tap });
       });
     };
     for (const i of activeAt(clips, t)) startFor(clips[i]!);

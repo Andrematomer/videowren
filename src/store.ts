@@ -12,7 +12,7 @@ import { activeAt, clipDuration, clipEnd, endOfTrack, overwriteOverlaps, freeTra
 import { NO_FX } from './layers.ts';
 import { DEFAULT_SETTINGS, emptyProject, type Clip, type Fx, type ExportSettings, type MediaInfo, type Project, type View } from './types.ts';
 
-export type Tool = 'replace' | 'speed' | 'sound' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline';
+export type Tool = 'replace' | 'speed' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline';
 export type Sheet = 'none' | 'export' | 'settings' | 'canvas' | 'help' | 'import';
 
 export interface Toast {
@@ -89,11 +89,13 @@ export interface AppPrefs {
   rowScale: number;
   /** strips are sized so every shown lane fits */
   rowAuto: boolean;
+  /** an experimental texture over the timeline while it is scrolled or zoomed */
+  navAid: 'none' | 'voronoi' | 'grid';
   /** vibrate on holds, double taps and snaps (devices that support it) */
   haptics: boolean;
 }
 
-export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 5, previewLong: 240, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true };
+export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 5, previewLong: 240, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none' };
 
 function loadAppPrefs(): AppPrefs {
   try {
@@ -284,7 +286,7 @@ export function setPrefs(patch: Partial<AppPrefs>): void {
   }
 }
 
-const SHARED: (keyof Clip)[] = ['volume', 'speed', 'keepPitch', 'opacity', 'grade', 'fx'];
+const SHARED: (keyof Clip)[] = ['volume', 'speed', 'keepPitch', 'opacity', 'grade', 'fx', 'afx'];
 export function updateClip(index: number, patch: Partial<Clip>): void {
   const id = state.project.clips[index]?.id;
   // with several strips picked, the sound, speed and look settings reach all of them
@@ -667,14 +669,19 @@ export async function addAdjustment(): Promise<void> {
   void saveMedia(id, { blob: r.blob, name: 'Adjustment', thumb: null });
   const info: MediaInfo = { id, name: 'Adjustment', duration: IMAGE_MAX_SECONDS, width: r.width, height: r.height, hasAudio: false, kind: 'image', adjust: true };
   const clips = state.project.clips;
-  const at = Math.round(state.playhead * 100) / 100;
-  const dur = Math.max(state.prefs.imageSeconds, Math.round((totalOf(clips) - at) * 100) / 100);
+  // nothing picked: the whole timeline; one strip (or several, gaps between them or not): exactly the time they cover
+  const picked = state.multi.length > 0 ? clips.filter((c) => state.multi.includes(c.id)) : state.project.clips[state.selected] ? [state.project.clips[state.selected]!] : [];
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const from = picked.length ? Math.min(...picked.map((c) => c.at)) : 0;
+  const to = picked.length ? Math.max(...picked.map((c) => clipEnd(c))) : totalOf(clips);
+  const at = r2(from);
+  const dur = to - from > 0.05 ? r2(to - from) : state.prefs.imageSeconds;
   const track = clips.reduce((m, c) => Math.max(m, c.track), 0) + 1;
   const clip: Clip = { id: newId(), mediaId: id, start: 0, end: dur, speed: 1, view: { ...IDENTITY_VIEW }, volume: 1, keepPitch: true, at, track };
   const index = clips.length;
   edit((p) => ({ ...p, media: { ...p.media, [id]: info }, clips: [...p.clips, clip] }));
-  selectClip(index);
-  set({ sheet: 'none', handles: true, drawer: 'effects', tool: 'effects' });
+  selectClip(index, { keepPlayhead: true });
+  set({ sheet: 'none', handles: false, drawer: null });
 }
 
 export function setSolidColor(index: number, color: string): Promise<void> {

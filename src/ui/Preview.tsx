@@ -183,7 +183,7 @@ const MULTI_HOLD_MS = 550; // a still finger on empty canvas or on another pictu
 const HOLD_MS = 900; // on the preview fine control takes twice as long: it is too easy to trigger by accident here
 const JITTER = 10;
 /** a strip was picked on the preview: the timeline zooms to it (it keeps the yellow line where it is), as if the strip itself had been tapped */
-const zoomToStrip = (index: number): void => void window.dispatchEvent(new CustomEvent('pc-zoom-fit', { detail: index }));
+const zoomToStrip = (index: number): void => void index; // (the timeline no longer zooms to a picked strip)
 const FINE = 0.1;
 
 type Clip0 = ReturnType<typeof getState>['project']['clips'][number];
@@ -530,9 +530,10 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     if (i !== st0.selected) return void (selectClip(i, { keepPlayhead: true }), zoomToStrip(i));
     const m0 = clipAt(st0, i) && st0.project.media[clipAt(st0, i)!.mediaId];
     if (m0 && m0.text !== undefined) {
-      // a text: a tap on it opens the keyboard (edit mode); with the keyboard open, a tap closes it again
-      if (!st0.handles) return void (set({ handles: true }), focusText?.());
-      if (textFocused?.()) return void (blurText?.(), set({ handles: false }));
+      // a text: a tap on it opens the keyboard, in whatever mode the strip was (a field the phone still counts as focused would not open it
+      // again, so it is let go first). Tapping somewhere else is what closes the keyboard.
+      if (!st0.handles) set({ handles: true });
+      blurText?.();
       return void focusText?.();
     }
     // tapping the picked picture again switches between select mode and edit mode (the strip in the timeline does the same)
@@ -1059,31 +1060,54 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       say('Reset');
       return;
     }
+    const f = fitOf(clip, media);
+    glide([[i, clip.view, f.view]], () => updateClip(i, { view: f.view }));
+    showBadge(f.label);
+    window.setTimeout(() => !fine.current && showBadge(''), 700);
+  };
+  /** where fit/fill puts a picture: text only fits; the rest toggles between the quarter turns and fit/fill */
+  const fitOf = (clip: Clip0, media: NonNullable<ReturnType<typeof getState>['project']['media'][string]>): { view: View; label: string } => {
+    const { boxW: W, boxH: H } = sizes.current;
     // the box a person sees hugs the letters of a text, so fit and fill use that box, not the whole picture with its margins
     const inset = media.textBox;
     const sc = clip.crop;
     if (media.text !== undefined) {
       // a text has nothing to cut off, so it only ever fits (turned to the nearest quarter turn)
-      const r = fitSegment(clip.view, inkCrop(clip, media), inset, media.width, media.height, W, H, target, 'fit');
-      glide([[i, clip.view, r.view]], () => updateClip(i, { view: r.view }));
-      showBadge('Fit');
-      window.setTimeout(() => !fine.current && showBadge(''), 700);
-      return;
+      const r = fitSegment(clip.view, inkCrop(clip, media), inset, media.width, media.height, W, H, { x: 0, y: 0, w: W, h: H }, 'fit');
+      return { view: r.view, label: 'Fit' };
     }
     const crop = media.solid !== undefined || !inset ? sc : { l: Math.max(sc?.l ?? 0, inset.l), t: Math.max(sc?.t ?? 0, inset.t), r: Math.max(sc?.r ?? 0, inset.r), b: Math.max(sc?.b ?? 0, inset.b) };
     const v = clampView(snapEightCropped(clip.view, crop, media.width, media.height, W, H), { sw: media.width, sh: media.height, W, H });
-    glide([[i, clip.view, v]], () => updateClip(i, { view: v }));
     const cw = media.width * (1 - (crop?.l ?? 0) - (crop?.r ?? 0));
     const ch = media.height * (1 - (crop?.t ?? 0) - (crop?.b ?? 0));
     const k = baseScale(cw, ch, W, H) / baseScale(media.width, media.height, W, H);
     const fit = fitZoom(cw, ch, v.rot, W, H) * k;
-    showBadge(Math.abs(v.zoom - fit) / fit < 0.02 ? 'Fit' : 'Fill');
+    return { view: v, label: Math.abs(v.zoom - fit) / fit < 0.02 ? 'Fit' : 'Fill' };
+  };
+  /** the fit/fill button with nothing picked: every picture under the yellow line is fitted or filled */
+  const fitFillUnder = () => {
+    const st = getState();
+    if (st.selected >= 0 || st.multi.length > 0) return doubleTap(0, 0, true);
+    const moves: [number, View, View][] = [];
+    let label = '';
+    for (const i of activeAt(st.project.clips, st.playhead)) {
+      const c = st.project.clips[i]!;
+      const m = st.project.media[c.mediaId];
+      if (!m || m.kind === 'audio' || m.adjust) continue;
+      const f = fitOf(c, m);
+      label ||= f.label;
+      moves.push([i, c.view, f.view]);
+    }
+    if (!moves.length) return;
+    hapticDouble();
+    glide(moves, () => setViews(moves.map(([i, , v]) => [i, v] as [number, View])));
+    showBadge(label);
     window.setTimeout(() => !fine.current && showBadge(''), 700);
   };
   useEffect(() => {
     handleDouble = null;
     handleSingle = null;
-    fitFillNow = () => doubleTap(0, 0, true);
+    fitFillNow = () => fitFillUnder();
     return () => {
       fitFillNow = null;
     };

@@ -4,7 +4,8 @@ import { dragCtl, endDrop } from '../dropAim.ts';
 import { engine } from '../engine.ts';
 import { isAudioFile, isImageFile } from '../media.ts';
 import { addAdjustment, addSolid, addTextClip, claimPrepared, discardPrepared, getState, importFiles, pasteClipboard, prepareFiles, set, toast, useStore } from '../store.ts';
-import { knownDuration } from '../recorder.ts';
+import { knownDuration, playTake } from '../recorder.ts';
+import { say } from '../hud.ts';
 import { ImageIcon, MicIcon, PaletteIcon, PasteIcon, SlidersIcon, TypeIcon } from './icons.tsx';
 import { PickLabel } from './Picker.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -24,7 +25,6 @@ export function ImportSheet({ onClose }: { onClose: () => void }) {
 }
 
 function Choices({ onDone }: { onDone: () => void }) {
-  void onDone;
   const go = (f: () => void) => () => {
     engine.pause();
     f();
@@ -50,6 +50,10 @@ function Choices({ onDone }: { onDone: () => void }) {
       <button class="import-item" role="menuitem" onClick={go(() => void pasteClipboard('time', true))}>
         <PasteIcon size={22} />
         <span>Clipboard</span>
+      </button>
+      <button class="import-item" role="menuitem" onClick={() => (onDone(), set({ micOn: true }), say('Recording'), void playTake())}>
+        <MicIcon size={22} />
+        <span>Record audio</span>
       </button>
     </div>
   );

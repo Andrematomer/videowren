@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { NO_AFX, isAfx } from '../audiofx.ts';
 import { NO_FX, NO_GRADE, isFx } from '../layers.ts';
 import { clipAt, editText, selectionHere, set, setSolidColor, setSpeed, targets, toggleValue, updateClip, useStore, type Tool } from '../store.ts';
 import { TEXT_FONTS, autoOutline } from '../text.ts';
 import { MAX_SPEED, MIN_SPEED, clipDuration, fmtTime } from '../timeline.ts';
-import type { Fx, Grade, MediaInfo } from '../types.ts';
+import type { Afx, Fx, Grade, MediaInfo } from '../types.ts';
 import { engine } from '../engine.ts';
 import { KEY_LABEL, hasKeyAt, sameKey, srcTime } from '../keys.ts';
 import type { KeyName } from '../types.ts';
@@ -30,7 +31,6 @@ const TABS: TabDef[] = [
   { key: 'color', name: 'Color', icon: () => <PaintBucket /> },
   { key: 'outline', name: 'Outline', icon: OutlineIcon },
   { key: 'speed', name: 'Speed', icon: Speed },
-  { key: 'sound', name: 'Sound', icon: Sound },
   { key: 'look', name: 'Look', icon: Look },
   { key: 'effects', name: 'Effects', icon: Effects },
 ];
@@ -45,8 +45,8 @@ function tabsOf(m: MediaInfo): Tool[] {
   if (m.text !== undefined) return ['font', 'color', 'outline', 'look', 'effects'];
   if (m.solid !== undefined) return ['color', 'look', 'effects'];
   if (m.kind === 'image') return ['look', 'effects'];
-  if (m.kind === 'audio') return ['speed', 'sound'];
-  return m.hasAudio ? ['speed', 'sound', 'look', 'effects'] : ['speed', 'look', 'effects'];
+  if (m.kind === 'audio') return ['speed', 'effects'];
+  return ['speed', 'look', 'effects'];
 }
 
 /**
@@ -95,7 +95,7 @@ export function TabBar() {
     // nothing selected: the tools of the whole project (they rise over the timeline like any other tool)
     const items: { name: 'import' | 'help' | 'canvas' | 'settings' | 'export'; label: string; icon: preact.JSX.Element }[] = [
       { name: 'import', label: 'Add', icon: <SquarePlus /> },
-      { name: 'canvas', label: 'Canvas', icon: <i class="canvas-ico" aria-hidden="true" /> },
+      { name: 'canvas', label: 'Canvas', icon: <i class={`canvas-ico ${aspect === '1:1' ? 'sq' : aspect === '16:9' || aspect === '5:4' ? 'wide' : ''}`} aria-hidden="true" /> },
       { name: 'settings', label: 'Settings', icon: <Gear /> },
       { name: 'help', label: 'Help', icon: <Help /> },
       { name: 'export', label: 'Export', icon: <Download /> },
@@ -209,6 +209,8 @@ export function Drawer() {
   const tab = sw.shown ?? shown;
   const dur = clipDuration(clip);
   const pct = Math.round(clip.volume * 100);
+  const audible = media.kind === 'audio' || (media.kind !== 'image' && !!media.hasAudio && media.text === undefined && media.solid === undefined && !media.adjust);
+  const seeing = media.kind !== 'audio';
   const setVol = (v: number) => updateClip(index, { volume: Math.min(4, Math.max(0, v / 100)) });
   const toggleMute = () => {
     if (clip.volume > 0) {
@@ -226,6 +228,18 @@ export function Drawer() {
     const f = { ...fx, ...patch };
     updateClip(index, { fx: isFx(f) ? f : undefined });
   };
+  const afx: Afx = clip.afx ?? NO_AFX;
+  const setAfx = (patch: Partial<Afx>) => {
+    const a = { ...afx, ...patch };
+    updateClip(index, { afx: isAfx(a) ? a : undefined });
+  };
+  const afxRow = (label: string, key: keyof Afx) =>
+    row(
+      label,
+      `${Math.round(afx[key] * 100)}`,
+      () => setAfx({ [key]: 0 }),
+      <Slider label={label} value={Math.round(afx[key] * 1000) / 10} min={0} max={100} step={1} fineStep={0.5} snaps={[0]} snapPx={12} valueText={`${Math.round(afx[key] * 100)}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => setAfx({ [key]: Math.round(v * 10) / 1000 })} />,
+    );
   const srcT = srcTime(clip, playhead);
   const eps = sameKey(clip, fps);
   /** the diamond at the end of a slider row: hollow, yellow when the yellow line sits on a key of this value; tapping adds or removes that key */
@@ -335,25 +349,38 @@ export function Drawer() {
 
         {tab === 'replace' && <ReplacePanel />}
 
-        {tab === 'sound' && (
-          <section class="sound">
-            <button class={`speaker ${pct === 0 ? 'muted' : ''}`} onClick={toggleMute} aria-label={pct === 0 ? 'Unmute' : 'Mute'} aria-pressed={pct === 0}>
-              {pct === 0 ? <Mute /> : <Sound />}
-            </button>
-            <ResetLabel label="Volume" onReset={() => setVol(100)} />
-            <Slider label="Volume" value={Math.round(clip.volume * 1000) / 10} min={0} max={400} step={1} fineStep={0.5} snaps={[0, 100, 200, 300, 400]} snapPx={14} valueText={pct === 0 ? 'muted' : `${pct} percent`} toast={(v) => (v <= 0 ? 'Muted' : `${Math.round(v * 10) / 10}%`)} onChange={setVol} />
-            {kfButton('volume', pct === 0 ? 'Muted' : `${pct}%`)}
-          </section>
-        )}
-
         {tab === 'effects' && (
           <section>
-            {fxRow('Vignette', 'vignette', true)}
-            {fxRow('Sharpness', 'sharpness', true)}
-            {fxRow('Pixelate', 'pixelate')}
-            {fxRow('Emboss', 'emboss', true)}
-            {fxRow('Color split', 'chroma', true)}
-            {fxRow('Deepfry', 'deepfry')}
+            {audible && (
+              <>
+                {seeing && <h4 class="dsub">Sound</h4>}
+                <div class="drow">
+                  <span class="vlabel">
+                    <button class={`speaker ${pct === 0 ? 'muted' : ''}`} onClick={toggleMute} aria-label={pct === 0 ? 'Unmute' : 'Mute'} aria-pressed={pct === 0}>
+                      {pct === 0 ? <Mute /> : <Sound />}
+                    </button>
+                    <ResetLabel label="Volume" onReset={() => setVol(100)} />
+                  </span>
+                  <Slider label="Volume" value={Math.round(clip.volume * 1000) / 10} min={0} max={400} step={1} fineStep={0.5} snaps={[0, 100, 200, 300, 400]} snapPx={14} valueText={pct === 0 ? 'muted' : `${pct} percent`} toast={(v) => (v <= 0 ? 'Muted' : `${Math.round(v * 10) / 10}%`)} onChange={setVol} />
+                  {kfButton('volume', pct === 0 ? 'Muted' : `${pct}%`)}
+                </div>
+                {afxRow('Reverb', 'reverb')}
+                {afxRow('Echo', 'echo')}
+                {afxRow('Distortion', 'distortion')}
+                {afxRow('Muffle', 'muffle')}
+              </>
+            )}
+            {seeing && (
+              <>
+                {audible && <h4 class="dsub">Picture</h4>}
+                {fxRow('Vignette', 'vignette', true)}
+                {fxRow('Sharpness', 'sharpness', true)}
+                {fxRow('Pixelate', 'pixelate')}
+                {fxRow('Emboss', 'emboss', true)}
+                {fxRow('Color split', 'chroma', true)}
+                {fxRow('Deepfry', 'deepfry')}
+              </>
+            )}
             <p class="hint">Tap a name to reset that slider.</p>
           </section>
         )}

@@ -65,10 +65,21 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         
       </Plain>
 
+      <Plain title="Timeline texture while scrolling (experimental)">
+        <div class="chips" role="group" aria-label="Timeline texture while scrolling or zooming">
+          {([['none', 'None'], ['voronoi', 'Cells'], ['grid', 'Grid lines']] as const).map(([v, label]) => (
+            <button key={v} class={`chip ${prefs.navAid === v ? 'on' : ''}`} aria-pressed={prefs.navAid === v} onClick={() => setPrefs({ navAid: v })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p class="hint">A faint pattern that moves with the timeline while you scroll or zoom, to make it easier to follow. It disappears when you let go. It may be removed again.</p>
+      </Plain>
+
       <Plain title="Timeline strip height">
         <div class="chips" role="group" aria-label="Timeline strip height mode">
           <button class={`chip ${prefs.rowAuto ? 'on' : ''}`} aria-pressed={prefs.rowAuto} onClick={() => setPrefs({ rowAuto: true })}>
-            Auto
+            Adaptive
           </button>
           <button class={`chip ${!prefs.rowAuto ? 'on' : ''}`} aria-pressed={!prefs.rowAuto} onClick={() => setPrefs({ rowAuto: false })}>
             Manual

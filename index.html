@@ -24,9 +24,31 @@
         font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
       }
       #boot {
-        padding: 32px 20px;
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #12161a;
         line-height: 1.5;
         color: #8b99a5;
+        z-index: 10;
+      }
+      #boot img {
+        width: 132px;
+        height: 132px;
+        animation: boot-in 0.5s ease-out both;
+      }
+      @keyframes boot-in {
+        from {
+          opacity: 0;
+          transform: scale(0.92);
+        }
+      }
+      #boot.failed {
+        display: block;
+        padding: 32px 20px;
+        overflow: auto;
       }
       #boot h2 {
         color: #e8edf0;
@@ -47,7 +69,7 @@
   </head>
   <body>
     <div id="app"></div>
-    <div id="boot">Loading…</div>
+    <div id="boot"><img src="./icons/icon.svg" alt="VideoWren" width="132" height="132" /></div>
     <noscript><p style="padding: 20px">VideoWren needs JavaScript.</p></noscript>
     <!-- Plain (non-module) script on purpose: it still runs when the app bundle fails to load or to start. -->
     <script>
@@ -68,6 +90,7 @@
         function show() {
           var b = document.getElementById('boot');
           if (!b) return;
+          b.className = 'failed';
           b.innerHTML = '<h2>VideoWren could not start</h2><p>If this keeps happening, send this text to the developer:</p><pre></pre>';
           b.querySelector('pre').textContent = navigator.userAgent + '\n\n' + (problems.join('\n') || 'No error was reported. The app script did not finish starting.');
         }

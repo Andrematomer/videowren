@@ -277,7 +277,7 @@ export function App() {
         const tabs = (document.querySelector('.tabbar') as HTMLElement | null)?.offsetHeight ?? 0;
         // the room the preview and the timeline share once the bars are gone
         const room = stage.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) + cur + bars + tabs;
-        window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: Math.round((room * 4) / 5), anim: true } }));
+        window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: Math.round((room * 4) / 5), anim: false } })); // at once: a slide would make the lane under the finger drift
       }
     } else if (wasCarrying.current) {
       wasCarrying.current = false;
@@ -464,6 +464,9 @@ function Empty({ onEnter }: { onEnter: () => void }) {
       <img class="welcome-logo" src="./icons/icon.svg" alt="" width="132" height="132" />
       <h1>VideoWren</h1>
       <p class="slogan">A mobile video editor that fits in your pocket.</p>
+      <p class="dev-status" role="note">
+        <b>Under development</b>: things change often and some parts are still rough, so expect bugs.
+      </p>
       <p>Stack videos, pictures, text and sound on layers, then trim, crop, grade and time them on a real timeline. Small, offline and free. Everything happens on this device: no upload, no account, no watermark, and no trackers or analytics.</p>
       {!isMobile && <p class="note-mobile">VideoWren is designed for touch-screen mobile devices. It works here too, but expect the layout to be built around a phone.</p>}
       <div class="welcome-buttons">

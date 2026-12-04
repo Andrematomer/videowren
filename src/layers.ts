@@ -42,7 +42,7 @@ export function gradePixel(rgb: [number, number, number], g: Grade): [number, nu
 }
 
 const VERT = `attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}`;
-const FRAG = `precision mediump float;varying vec2 uv;uniform sampler2D tex;uniform vec4 g;uniform vec4 e1;uniform vec4 e2;uniform vec4 cr;uniform vec2 px;uniform float rings;
+const FRAG = `precision mediump float;varying vec2 uv;uniform sampler2D tex;uniform vec4 g;uniform vec4 e1;uniform vec4 e2;uniform vec4 cr;uniform vec2 px;uniform float rings;uniform float pv;
 const vec3 W=vec3(.2126,.7152,.0722);
 vec4 S(vec2 p){return texture2D(tex,p);}
 vec4 B(vec2 p,float r){vec4 s=S(p);float n=1.;vec2 k=vec2(1.,px.y/px.x);
@@ -57,14 +57,15 @@ if(e1.z>0.){float n=mix(1100.,150.,e1.z);vec2 cells=vec2(n,n*px.x/px.y);p=(floor
 if(e2.x>0.){float n=mix(220.,10.,sqrt(e2.x));vec2 cells=vec2(n,n*px.x/px.y);p=(floor(p*cells)+.5)/cells;}
 vec4 c;
 if(e2.y!=0.){vec2 o=e2.y>0.?vec2(e2.y*.12,0.):vec2(0.,-e2.y*.12*k.y);vec4 a=T(p+o);vec4 m=T(p);vec4 d=T(p-o);c=vec4(a.r,m.g,d.b,m.a);}else c=T(p);
-if(e1.w>0.||e1.z>0.){vec2 so=vec2(.0022)*k;vec4 bl=(S(p+vec2(so.x,0.))+S(p-vec2(so.x,0.))+S(p+vec2(0.,so.y))+S(p-vec2(0.,so.y)))*.25;c.rgb+=(c.rgb-bl.rgb)*(e1.w*7.+e1.z*3.);}
+if(e1.w>0.||e1.z>0.){vec2 so=vec2(.0022)*k;if(e1.z>0.&&pv>0.)so=max(vec2(.0022),vec2(1.5)*px.x)*k;vec4 bl=(S(p+vec2(so.x,0.))+S(p-vec2(so.x,0.))+S(p+vec2(0.,so.y))+S(p-vec2(0.,so.y)))*.25;c.rgb+=(c.rgb-bl.rgb)*(e1.w*7.+e1.z*3.*(1.+pv*.9));}
 c.rgb=clamp(c.rgb,0.,c.a);
 vec3 r=c.a>0.0?c.rgb/c.a:c.rgb;
 r+=vec3(g.x*.5+g.w*.12,g.x*.5,g.x*.5-g.w*.12);
 r=(r-.5)*(1.+g.y)+.5;
 float y=dot(r,W);
 r=clamp(vec3(y)+(r-vec3(y))*(1.+g.z),0.,1.);
-if(e1.z>0.){r=clamp((r-.5)*(1.+e1.z*1.5)+.5,0.,1.);float y2=dot(r,W);r=clamp(vec3(y2)+(r-vec3(y2))*(1.+e1.z*3.5),0.,1.);float lv=mix(255.,9.,e1.z*e1.z);r=floor(r*lv+.5)/lv;}
+if(e1.z>0.){r=clamp((r-.5)*(1.+e1.z*1.5)+.5,0.,1.);float y2=dot(r,W);r=clamp(vec3(y2)+(r-vec3(y2))*(1.+e1.z*3.5),0.,1.);float lv=mix(255.,9.,e1.z*e1.z);r=floor(r*lv+.5)/lv;
+if(pv>0.){vec2 bc=floor(uv*vec2(135.,135.*px.x/px.y));float hb=fract(sin(dot(bc,vec2(12.9898,78.233)))*43758.5453);float gn=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);r=clamp(r+vec3((hb-.5)*.11+(gn-.5)*.09)*e1.z,0.,1.);}}
 if(e2.w!=0.){float ha=e2.w*3.14159265;float hc=cos(ha);float hs=sin(ha);mat3 hm=mat3(.213+.787*hc-.213*hs,.213-.213*hc+.143*hs,.213-.213*hc-.787*hs,.715-.715*hc-.715*hs,.715+.285*hc+.14*hs,.715-.715*hc+.715*hs,.072-.072*hc+.928*hs,.072-.072*hc-.283*hs,.072+.928*hc+.072*hs);r=clamp(hm*r,0.,1.);}
 if(e2.z!=0.){vec2 eo=vec2(.0022)*k;float sg=e2.z>0.?1.:-1.;float am=abs(e2.z);float emb=(dot(S(p-eo).rgb,W)-dot(S(p+eo).rgb,W))*sg;float ye=dot(r,W);r=clamp(vec3(ye)+(r-vec3(ye))*(1.+am*1.8),0.,1.);r=clamp(mix(r,vec3(.5),am*.55)+vec3(emb*am*3.),0.,1.);}
 if(e1.x!=0.){vec2 vu=(uv-cr.xy)/max(vec2(1.-cr.x-cr.z,1.-cr.y-cr.w),vec2(.001));float m=smoothstep(.2,1.,distance(vu,vec2(.5))*1.4142)*abs(e1.x)*.95;r=e1.x>0.?r*(1.-m):mix(r,vec3(1.),m);}
@@ -80,6 +81,7 @@ interface Gl {
   cr: WebGLUniformLocation;
   px: WebGLUniformLocation;
   rings: WebGLUniformLocation;
+  pv: WebGLUniformLocation;
 }
 
 let shared: Gl | null | undefined;
@@ -117,7 +119,7 @@ function setup(): Gl | null {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    shared = { canvas, gl, tex, loc: gl.getUniformLocation(prog, 'g')!, e1: gl.getUniformLocation(prog, 'e1')!, e2: gl.getUniformLocation(prog, 'e2')!, cr: gl.getUniformLocation(prog, 'cr')!, px: gl.getUniformLocation(prog, 'px')!, rings: gl.getUniformLocation(prog, 'rings')! };
+    shared = { canvas, gl, tex, loc: gl.getUniformLocation(prog, 'g')!, e1: gl.getUniformLocation(prog, 'e1')!, e2: gl.getUniformLocation(prog, 'e2')!, cr: gl.getUniformLocation(prog, 'cr')!, px: gl.getUniformLocation(prog, 'px')!, rings: gl.getUniformLocation(prog, 'rings')!, pv: gl.getUniformLocation(prog, 'pv')! };
   } catch {
     shared = null;
   }
@@ -151,6 +153,8 @@ function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, h
     // the preview blurs with few samples to stay fast; the export uses 2x (light blur) to 4x (strong blur) as many
     gl.uniform1f(s.rings, hq ? Math.round(2 * (2 + 2 * blur)) : 2);
     gl.uniform2f(s.px, 1 / gw, 1 / gh);
+    // the preview is drawn small, which smooths away the crunch of the deep fry: it gets coarser, noisier steps to look like the final picture
+    gl.uniform1f(s.pv, hq ? 0 : 1);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return { img: s.canvas as CanvasImageSource, w: gw, h: gh };
   } catch {

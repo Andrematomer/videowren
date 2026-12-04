@@ -1,10 +1,10 @@
 :root {
   --ground: #12161a;
   --surface: #1c2329;
-  --raised: #252e36;
-  --line: #2c363e;
+  --raised: #28323b;
+  --line: #3d4955;
   --text: #e8edf0;
-  --muted: #8b99a5;
+  --muted: #a1afbb;
   --accent: #f0c64a;
   --accent-ink: #1a1500;
   --danger: #ff7a70;
@@ -3277,7 +3277,7 @@ button.tl-time.tap {
 
 .import-choices {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .import-item {
@@ -3828,4 +3828,115 @@ button.tl-time.tap {
   -webkit-user-select: text;
   user-select: text;
   pointer-events: none;
+}
+
+/* the middle bar and the ruler are the pane divider: the browser must not pan or zoom from them */
+.tl-bar,
+.tl-scroll .tl-ruler {
+  touch-action: none;
+}
+
+/* while a strip is carried or the divider is dragged, the lanes follow the layout frame by frame (a slide behind it would only lag) */
+.tl.still .tl-lane,
+.tl.still .strip-clip {
+  transition: none !important;
+}
+.app.carry .tl-bar,
+.app.carry .tabbar {
+  transition: none;
+}
+
+/* the few frames in which the panes are still changing size: the lanes would be drawn in places that are about to change */
+.tl.settling .tl-lane,
+.tl.settling .strip-clip:not(.lifted),
+.tl.settling .tl-ruler {
+  opacity: 0;
+}
+
+/* the Canvas tab shows the shape of the canvas: tall, square or wide */
+.tab .canvas-ico.sq {
+  width: 16px;
+  height: 16px;
+  margin: 3px 0;
+}
+.tab .canvas-ico.wide {
+  width: 19px;
+  height: 14px;
+  margin: 4px 0;
+}
+
+.dev-status {
+  align-self: center;
+  max-width: 34em;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  color: var(--fg, inherit);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.dev-status b {
+  color: var(--accent);
+}
+
+/* the experimental texture over the timeline while it is scrolled or zoomed */
+.nav-aid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.22s ease-out;
+  image-rendering: auto;
+}
+.nav-aid.on {
+  opacity: 1;
+  transition-duration: 0.06s;
+}
+
+/* layers alternate in brightness (like the tracks of Blender's sequencer), so the border between two of them can be seen on a dim screen too */
+.tl-lane {
+  background: rgba(255, 255, 255, 0.095);
+}
+.tl-lane.alt {
+  background: rgba(255, 255, 255, 0.025);
+}
+.tl-lane.sound {
+  background: rgba(120, 170, 255, 0.16);
+}
+.tl-lane.sound.alt {
+  background: rgba(120, 170, 255, 0.06);
+}
+.tl-lane-name {
+  opacity: 0.9;
+}
+
+.dsub {
+  margin: 6px 0 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.drawer .sound {
+  flex-wrap: nowrap;
+}
+.vlabel {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.vlabel .speaker {
+  width: 30px;
+  height: 30px;
+  margin-left: -6px;
+}
+.vlabel .speaker svg {
+  width: 18px;
+  height: 18px;
 }

@@ -55,6 +55,15 @@ export interface Fx {
   deepfry: number;
 }
 
+/** sound effects, each 0..1 with 0 = off */
+export interface Afx {
+  reverb: number;
+  echo: number;
+  distortion: number;
+  /** a low-pass filter: the higher, the more dull and far away the sound */
+  muffle: number;
+}
+
 export interface Crop {
   l: number;
   t: number;
@@ -100,6 +109,8 @@ export interface Clip {
   grade?: Grade;
   /** effects (missing = none) */
   fx?: Fx;
+  /** sound effects (missing = none) */
+  afx?: Afx;
   /** the part of each side that is cut off, 0..1 of the picture's size */
   crop?: Crop;
   /** animated values (missing = nothing is animated) */
