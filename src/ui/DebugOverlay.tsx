@@ -1,0 +1,187 @@
+import { useEffect, useRef } from 'preact/hooks';
+
+/**
+ * Debug view (Settings): draws every finger, pen and mouse pointer on the screen and logs what the page receives,
+ * so a screen recording shows exactly what happened. Not pretty on purpose.
+ */
+interface Pt {
+  type: string;
+  x: number;
+  y: number;
+  p: number;
+  b: number;
+  down: boolean;
+  endedAt: number;
+  trail: [number, number][];
+  moves: number;
+  x0: number;
+  y0: number;
+  t0: number;
+  target: string;
+}
+
+const COLOR: Record<string, string> = { touch: '#00e5ff', pen: '#ff40ff', mouse: '#ffe600' };
+
+function nameOf(t: EventTarget | null): string {
+  let el = t instanceof Element ? t : null;
+  for (let i = 0; el && i < 4; i++, el = el.parentElement) {
+    const a = el.getAttribute('aria-label');
+    if (a) return `"${a}"`;
+    const c = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
+    if (c && i === 0) return `${el.tagName.toLowerCase()}.${c}`;
+    if (c) return `${el.tagName.toLowerCase()}.${c}`;
+  }
+  return t instanceof Element ? t.tagName.toLowerCase() : '?';
+}
+
+export function DebugOverlay() {
+  const cv = useRef<HTMLCanvasElement>(null);
+  const log = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    const canvas = cv.current!;
+    const out = log.current!;
+    const pts = new Map<number, Pt>();
+    const lines: string[] = [];
+    let touches = 0;
+    let dirty = true;
+    let raf = 0;
+    const T0 = performance.now();
+    const now = () => ((performance.now() - T0) / 1000).toFixed(3);
+    const say = (s: string) => {
+      lines.push(`${now()} ${s}`);
+      if (lines.length > 16) lines.shift();
+      dirty = true;
+    };
+    const fit = () => {
+      const d = window.devicePixelRatio || 1;
+      canvas.width = Math.round(innerWidth * d);
+      canvas.height = Math.round(innerHeight * d);
+      dirty = true;
+    };
+    fit();
+    const ptr = (e: PointerEvent, what: string) => {
+      let p = pts.get(e.pointerId);
+      if (!p) {
+        p = { type: e.pointerType, x: e.clientX, y: e.clientY, p: e.pressure, b: e.buttons, down: false, endedAt: 0, trail: [], moves: 0, x0: e.clientX, y0: e.clientY, t0: performance.now(), target: '' };
+        pts.set(e.pointerId, p);
+      }
+      if (what !== 'CANCEL') {
+        p.x = e.clientX;
+        p.y = e.clientY;
+        p.p = e.pressure;
+        p.b = e.buttons;
+        p.trail.push([p.x, p.y]);
+        if (p.trail.length > 30) p.trail.shift();
+      }
+      if (what === 'down') {
+        p.down = true;
+        p.endedAt = 0;
+        p.x0 = p.x;
+        p.y0 = p.y;
+        p.t0 = performance.now();
+        p.moves = 0;
+        p.trail = [[p.x, p.y]];
+        p.target = nameOf(e.target);
+        say(`${what} ${e.pointerType}#${e.pointerId} (${Math.round(p.x)},${Math.round(p.y)}) on ${p.target} btn${e.buttons} p${e.pressure.toFixed(2)}`);
+      } else if (what === 'move') {
+        p.moves++;
+      } else {
+        p.down = false;
+        p.endedAt = performance.now();
+        const dist = Math.round(Math.hypot(p.x - p.x0, p.y - p.y0));
+        say(`${what} ${e.pointerType}#${e.pointerId} (${Math.round(p.x)},${Math.round(p.y)}) held ${Math.round(performance.now() - p.t0)}ms moved ${dist}px/${p.moves} moves`);
+      }
+      dirty = true;
+    };
+    const on = <E extends Event = Event>(n: string, f: (e: E) => void) => {
+      window.addEventListener(n, f as EventListener, { capture: true, passive: true });
+      return () => window.removeEventListener(n, f as EventListener, true);
+    };
+    const offs = [
+      on<PointerEvent>('pointerdown', (e) => ptr(e, 'down')),
+      on<PointerEvent>('pointermove', (e) => ptr(e, 'move')),
+      on<PointerEvent>('pointerup', (e) => ptr(e, 'up')),
+      on<PointerEvent>('pointercancel', (e) => ptr(e, 'CANCEL')),
+      on<TouchEvent>('touchstart', (e) => {
+        touches = e.touches.length;
+        say(`touchstart touches=${e.touches.length}`);
+      }),
+      on<TouchEvent>('touchend', (e) => {
+        touches = e.touches.length;
+        say(`touchend touches=${e.touches.length}`);
+      }),
+      on<TouchEvent>('touchcancel', (e) => {
+        touches = e.touches.length;
+        say(`TOUCHCANCEL touches=${e.touches.length}`);
+      }),
+      on<MouseEvent>('click', (e) => say(`click on ${nameOf(e.target)}`)),
+      on<MouseEvent>('contextmenu', (e) => say(`contextmenu on ${nameOf(e.target)}`)),
+      on<KeyboardEvent>('keydown', (e) => say(`key ${e.ctrlKey ? 'Ctrl+' : ''}${e.metaKey ? 'Cmd+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.altKey ? 'Alt+' : ''}${e.key}${e.repeat ? ' (repeat)' : ''} in ${nameOf(e.target)}`)),
+      on('beforeinput', (e) => say(`beforeinput ${(e as InputEvent).inputType}`)),
+      on('focusin', (e) => say(`focus ${nameOf(e.target)}`)),
+      on('resize', () => {
+        fit();
+        say(`resize ${innerWidth}x${innerHeight}`);
+      }),
+      on('visibilitychange', () => say(`visibility ${document.visibilityState}`)),
+      on('gesturestart', () => say('gesturestart (iOS)')),
+    ];
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      const t = performance.now();
+      for (const [id, p] of pts) if (!p.down && p.endedAt && t - p.endedAt > 900) pts.delete(id);
+      if (!dirty && !pts.size) return;
+      dirty = false;
+      const d = window.devicePixelRatio || 1;
+      const g = canvas.getContext('2d')!;
+      g.setTransform(d, 0, 0, d, 0, 0);
+      g.clearRect(0, 0, innerWidth, innerHeight);
+      g.font = '11px ui-monospace, Menlo, Consolas, monospace';
+      g.textBaseline = 'top';
+      let n = 0;
+      for (const [id, p] of pts) {
+        const c = COLOR[p.type] ?? '#fff';
+        const fade = p.down ? 1 : Math.max(0.15, 1 - (t - p.endedAt) / 900);
+        g.globalAlpha = fade;
+        g.strokeStyle = c;
+        g.fillStyle = c;
+        g.lineWidth = 2;
+        g.beginPath();
+        p.trail.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        g.stroke();
+        g.beginPath();
+        g.arc(p.x, p.y, 26 + p.p * 14, 0, Math.PI * 2);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(p.x - 40, p.y);
+        g.lineTo(p.x + 40, p.y);
+        g.moveTo(p.x, p.y - 40);
+        g.lineTo(p.x, p.y + 40);
+        g.stroke();
+        const label = `${p.type}#${id} ${Math.round(p.x)},${Math.round(p.y)} p${p.p.toFixed(2)} ${p.down ? 'DOWN' : 'up'}`;
+        const w = g.measureText(label).width + 6;
+        const lx = Math.min(Math.max(2, p.x + 30), innerWidth - w - 2);
+        const ly = Math.min(Math.max(2, p.y - 46), innerHeight - 16);
+        g.fillStyle = 'rgba(0,0,0,0.78)';
+        g.fillRect(lx, ly, w, 15);
+        g.fillStyle = c;
+        g.fillText(label, lx + 3, ly + 2);
+        if (p.down) n++;
+      }
+      g.globalAlpha = 1;
+      out.textContent = `t=${now()}s  pointers down=${n}  touches=${touches}  ${innerWidth}x${innerHeight}\n` + lines.join('\n');
+    };
+    raf = requestAnimationFrame(draw);
+    say('debug view on');
+    return () => {
+      cancelAnimationFrame(raf);
+      offs.forEach((f) => f());
+    };
+  }, []);
+  return (
+    <div class="debug-view" aria-hidden="true">
+      <canvas ref={cv} />
+      <pre ref={log} />
+    </div>
+  );
+}

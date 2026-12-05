@@ -116,6 +116,17 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         </Plain>
       )}
 
+      <Plain title="Debug view">
+        <div class="chips" role="group" aria-label="Debug view">
+          {([[false, 'Off'], [true, 'On']] as const).map(([v, label]) => (
+            <button key={label} class={`chip ${prefs.debug === v ? 'on' : ''}`} aria-pressed={prefs.debug === v} onClick={() => setPrefs({ debug: v })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p class="hint">Draws every finger (blue), pen (pink) and mouse (yellow) on the screen with its trail, and lists what the app receives with the time. Turn it on before you record a screen video of a problem.</p>
+      </Plain>
+
       <Plain title="Reset">
         <button
           class="btn"

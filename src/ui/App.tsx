@@ -19,6 +19,7 @@ import { SIDE_BAR, SIDE_TABS, useSide } from '../layout.ts';
 import { aim, dragCtl, lift, liftX, showDropPreview, whereAt } from '../dropAim.ts';
 import { isAudioFile, isImageFile } from '../media.ts';
 import { Timeline } from './Timeline.tsx';
+import { DebugOverlay } from './DebugOverlay.tsx';
 import { browserInfo, checkSupport } from '../support.ts';
 import qrcode from 'qrcode-generator';
 
@@ -36,6 +37,7 @@ const userTlH = (): number => {
 export function App() {
   const ready = useStore((s) => s.ready);
   const exporting = useStore((s) => s.exporting);
+  const debug = useStore((s) => s.prefs.debug);
   const hasClips = useStore((s) => s.project.clips.length > 0);
   // installed, or after "Open in browser": the editor opens straight away, even with nothing in it yet
   const [entered, setEntered] = useState(isStandalone);
@@ -429,6 +431,7 @@ export function App() {
   return (
     <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${dropped ? 'dropped' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${tabsOver ? 'tabs-over' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
       <FilePicker />
+      {debug && <DebugOverlay />}
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}
       {aimAt && lift() > 0 && <AimLine from={aimAt} />}
       {locked && <div class="lock-veil" />}

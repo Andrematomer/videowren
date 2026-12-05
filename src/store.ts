@@ -95,13 +95,15 @@ export interface AppPrefs {
   rowAuto: boolean;
   /** an experimental texture over the timeline while it is scrolled or zoomed */
   navAid: 'none' | 'voronoi' | 'grid';
+  /** draw every finger, pen and mouse pointer and log what the page receives (for screen recordings) */
+  debug: boolean;
   /** vibrate on holds, double taps and snaps (devices that support it) */
   haptics: boolean;
   /** the playhead's time: seconds with decimals, a frame number, or seconds with the frame inside that second (like 0:03:12) */
   timeShow: 'seconds' | 'frames' | 'both';
 }
 
-export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 5, previewLong: 240, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none', timeShow: 'seconds' };
+export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 5, previewLong: 240, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none', timeShow: 'seconds', debug: false };
 
 function loadAppPrefs(): AppPrefs {
   try {
