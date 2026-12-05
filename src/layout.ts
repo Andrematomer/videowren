@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'preact/hooks';
-import { useStore } from './store.ts';
 
 /** width of the middle bar's column (side by side), and the width the five tabs need */
 export const SIDE_BAR = 52;
@@ -18,10 +17,8 @@ export function useWide(): boolean {
 
 /**
  * Preview and timeline side by side (the middle bar is a column between them) instead of one above the other.
- * Until the person picks one with the middle bar's button, a window that is wider than tall gets side by side.
+ * Decided by the shape of the window only: wider than tall gets side by side, so it works the same on a computer.
  */
 export function useSide(): boolean {
-  const layout = useStore((s) => s.prefs.layout);
-  const wide = useWide();
-  return layout === 'side' || (layout === 'auto' && wide);
+  return useWide();
 }

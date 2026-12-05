@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { FriendlyError, exportProject, type ExportProgress, type ExportResult } from '../exporter.ts';
-import { engine } from '../engine.ts';
+import type { ExportResult } from '../exporter.ts';
+import { startExport, takeOutcome, type ExportOutcome } from '../exportRun.ts';
 import { RATE_STOPS, clampMbps, estimateBytes, fmtMbps, videoBitrate } from '../bitrate.ts';
 import { fmtBytes, saveBlob, shareFiles } from '../files.ts';
 import { outputSize } from '../geometry.ts';
-import { blobFor, getState, reloadMedia, set, setName, setSettings, useStore } from '../store.ts';
+import { setName, setSettings, useStore } from '../store.ts';
 import { fmtTime, planParts, totalOf } from '../timeline.ts';
 import type { ExportSettings } from '../types.ts';
 import { Check, Download, Share } from './icons.tsx';
@@ -36,15 +36,14 @@ function Chips<T>({ options, value, onPick, label }: { options: { label: string;
   );
 }
 
-type Phase = { name: 'setup' } | { name: 'running'; progress: ExportProgress } | { name: 'done'; result: ExportResult } | { name: 'error'; message: string };
+type Phase = ExportOutcome;
 
 export function ExportSheet({ onClose }: { onClose: () => void }) {
   const project = useStore((s) => s.project);
-  const [phase, setPhase] = useState<Phase>({ name: 'setup' });
+  const [phase, setPhase] = useState<Phase>(() => takeOutcome() ?? { name: 'setup' });
   const [custom, setCustom] = useState(false);
   const [customFps, setCustomFps] = useState(() => ![24, 30, 60].includes(project.settings.fps));
   const [customRate, setCustomRate] = useState(() => project.settings.bitrateMbps !== null);
-  const abort = useRef<AbortController | null>(null);
   const [note, setNote] = useState('');
 
   const s = project.settings;
@@ -57,38 +56,12 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
   const withSound = project.clips.some((c) => c.volume > 0 && project.media[c.mediaId]?.hasAudio);
   const longest = parts.reduce((m, p) => Math.max(m, p.end - p.start), 0);
 
-  const run = async () => {
-    engine.pause();
-    set({ exporting: true });
-    const ctl = new AbortController();
-    abort.current = ctl;
+  const run = () => {
     setNote('');
-    setPhase({ name: 'running', progress: { part: 1, parts: parts.length, frame: 0, frames: 1 } });
-    try {
-      let result: ExportResult;
-      try {
-        result = await exportProject(project, blobFor, (progress) => setPhase({ name: 'running', progress }), ctl.signal);
-      } catch (e) {
-        // Safari: "The object can not be found here" = a stale file handle. Reload the files and try once more.
-        if (e instanceof DOMException && e.name === 'NotFoundError') {
-          await reloadMedia();
-          result = await exportProject(getState().project, blobFor, (progress) => setPhase({ name: 'running', progress }), ctl.signal);
-        } else throw e;
-      }
-      set({ exporting: false });
-      setPhase({ name: 'done', result });
-    } catch (e) {
-      set({ exporting: false });
-      if (e instanceof DOMException && e.name === 'AbortError') setPhase({ name: 'setup' });
-      else setPhase({ name: 'error', message: e instanceof FriendlyError ? e.message : `Export failed. ${e instanceof Error ? e.message : ''}`.trim() });
-    }
+    void startExport();
   };
 
-  useEffect(() => () => set({ exporting: false }), []);
-  const close = () => {
-    if (phase.name === 'running') return;
-    onClose();
-  };
+  const close = onClose;
 
   const setN = (patch: Partial<ExportSettings>) => setSettings(patch);
 
@@ -208,21 +181,6 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
             {parts.length > 1 ? `Export ${parts.length} files` : 'Export video'}
           </button>
         </>
-      )}
-
-      {phase.name === 'running' && (
-        <div class="running">
-          <p class="big num">
-            {phase.progress.parts > 1 ? `File ${phase.progress.part} of ${phase.progress.parts}` : 'Rendering'} · {Math.min(100, Math.floor((phase.progress.frame / phase.progress.frames) * 100))}%
-          </p>
-          <div class="bar">
-            <i style={{ width: `${(phase.progress.frame / phase.progress.frames) * 100}%` }} />
-          </div>
-          <p class="hint">The screen stays on while this runs. Please stay in this app: if you switch apps or lock the phone, the export waits until you come back. Everything stays on your device.</p>
-          <button class="btn" onClick={() => abort.current?.abort()}>
-            Cancel
-          </button>
-        </div>
       )}
 
       {phase.name === 'error' && (

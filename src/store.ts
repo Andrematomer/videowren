@@ -29,6 +29,8 @@ export interface State {
   focus: boolean;
   /** an export is running: the sheet cannot be swapped for another */
   exporting: boolean;
+  /** how far the running export is (the middle bar shows it) */
+  exportProgress: import('./exporter.ts').ExportProgress | null;
   tool: Tool;
   /** timeline seconds */
   playhead: number;
@@ -70,6 +72,8 @@ export interface State {
   proxyProgress: Record<string, number>;
   /** settings of the app itself (not of one project) */
   prefs: AppPrefs;
+  /** the preview is silent (the export is not): a switch of the middle bar, not saved */
+  muted: boolean;
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -93,11 +97,11 @@ export interface AppPrefs {
   navAid: 'none' | 'voronoi' | 'grid';
   /** vibrate on holds, double taps and snaps (devices that support it) */
   haptics: boolean;
-  /** preview above the timeline ('stack'), or next to it ('side'); 'auto' follows the way the window is held */
-  layout: 'auto' | 'stack' | 'side';
+  /** the playhead's time: seconds with decimals, a frame number, or seconds with the frame inside that second (like 0:03:12) */
+  timeShow: 'seconds' | 'frames' | 'both';
 }
 
-export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 5, previewLong: 240, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none', layout: 'auto' };
+export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 5, previewLong: 240, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none', timeShow: 'seconds' };
 
 function loadAppPrefs(): AppPrefs {
   try {
@@ -115,6 +119,7 @@ let state: State = {
   multi: [],
   focus: false,
   exporting: false,
+  exportProgress: null,
   tool: 'speed',
   playhead: 0,
   playing: false,
@@ -138,6 +143,7 @@ let state: State = {
   bakeProgress: {},
   waves: {},
   prefs: loadAppPrefs(),
+  muted: false,
   canUndo: false,
   canRedo: false,
 };
@@ -352,6 +358,9 @@ export function setViews(entries: [number, View][]): void {
 
 export function setSpeed(index: number, speed: number): void {
   updateClip(index, { speed: Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.round(speed * 100) / 100)) });
+  // a faster strip gets shorter and its end can pass the yellow line, which would close the Speed tab (the strip is no longer under the line): the line goes to the first frame
+  const c = state.project.clips[index];
+  if (c && index === state.selected && !(state.playhead >= c.at - 1e-6 && state.playhead < clipEnd(c))) set({ playhead: c.at });
 }
 
 /** Turns the clip a quarter turn clockwise about the middle of the canvas. */

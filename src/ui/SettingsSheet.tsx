@@ -65,15 +65,15 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         
       </Plain>
 
-      <Plain title="Preview and timeline">
-        <div class="chips" role="group" aria-label="Where the preview sits">
-          {([['auto', 'Follow the phone'], ['stack', 'Preview above'], ['side', 'Preview beside']] as const).map(([v, label]) => (
-            <button key={v} class={`chip ${prefs.layout === v ? 'on' : ''}`} aria-pressed={prefs.layout === v} onClick={() => setPrefs({ layout: v })}>
+      <Plain title="Time at the playhead">
+        <div class="chips" role="group" aria-label="How the time at the playhead is shown">
+          {([['seconds', 'Seconds'], ['frames', 'Frames'], ['both', 'Seconds + frame']] as const).map(([v, label]) => (
+            <button key={v} class={`chip ${prefs.timeShow === v ? 'on' : ''}`} aria-pressed={prefs.timeShow === v} onClick={() => setPrefs({ timeShow: v })}>
               {label}
             </button>
           ))}
         </div>
-        <p class="hint">The middle bar's rotate button switches between the two. "Follow the phone" puts the preview beside the timeline while the phone is held sideways and above it while it is upright.</p>
+        <p class="hint">Seconds shows 0:03.50. Frames counts frames from the start. Seconds + frame shows 0:03:12, the frame inside that second.</p>
       </Plain>
 
       <Plain title="Timeline texture while scrolling (experimental)">

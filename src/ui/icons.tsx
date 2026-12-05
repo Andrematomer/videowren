@@ -331,3 +331,16 @@ export const CropMode = () => (
     <path d="M18 22V8a2 2 0 0 0-2-2H2" />
   </I>
 );
+
+export const VolumeOn = () => (
+  <I>
+    <path d="M4 10v4h3l5 4V6L7 10z" />
+    <path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" />
+  </I>
+);
+export const VolumeOff = () => (
+  <I>
+    <path d="M4 10v4h3l5 4V6L7 10z" />
+    <path d="M16.5 9.5l5 5M21.5 9.5l-5 5" />
+  </I>
+);

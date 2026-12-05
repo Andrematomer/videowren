@@ -35,6 +35,7 @@ const userTlH = (): number => {
 
 export function App() {
   const ready = useStore((s) => s.ready);
+  const exporting = useStore((s) => s.exporting);
   const hasClips = useStore((s) => s.project.clips.length > 0);
   // installed, or after "Open in browser": the editor opens straight away, even with nothing in it yet
   const [entered, setEntered] = useState(isStandalone);
@@ -358,13 +359,21 @@ export function App() {
 
   // keyboard, only the basics everyone already knows (a computer is a second-class citizen here)
   useEffect(() => {
+    // iOS answers a three-finger swipe with Cmd+Z / Cmd+Shift+Z: that must never undo while the fingers are on the picture
+    let threeAt = -1e9;
+    const touch = (e: TouchEvent) => {
+      if (e.touches.length >= 3) threeAt = performance.now();
+    };
+    window.addEventListener('touchstart', touch, true);
+    window.addEventListener('touchmove', touch, true);
     const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key) && performance.now() - threeAt < 1500) return void e.preventDefault();
       const t = e.target as HTMLElement | null;
       // typing somewhere keeps its keys; a file picker that still has focus after choosing files does not count
       const typing = t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === 'INPUT' && !/^(file|button|submit|checkbox|radio|color|range)$/.test((t as HTMLInputElement).type)));
       if (typing) return;
       const g = getState();
-      if (g.project.clips.length === 0 || g.sheet !== 'none') return;
+      if (g.project.clips.length === 0 || g.sheet !== 'none' || g.exporting) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (mod && k === 'z') (e.preventDefault(), e.shiftKey ? redo() : undo());
@@ -396,7 +405,11 @@ export function App() {
       }
     };
     window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('touchstart', touch, true);
+      window.removeEventListener('touchmove', touch, true);
+    };
   }, []);
 
   // Ctrl+V / Cmd+V (also on a phone or tablet with a keyboard): the same as Add > On current time > Clipboard
@@ -404,7 +417,7 @@ export function App() {
     const paste = (e: ClipboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === 'INPUT' && !/^(file|button|submit|checkbox|radio|color|range)$/.test((t as HTMLInputElement).type)))) return;
-      if (getState().sheet !== 'none') return;
+      if (getState().sheet !== 'none' || getState().exporting) return;
       e.preventDefault();
       engine.pause();
       void pasteFromEvent(e.clipboardData).then((ok) => ok || (hasCopied() ? pasteCopied() : say('The clipboard has no picture, video, sound or text.')));
@@ -414,7 +427,7 @@ export function App() {
   }, []);
 
   return (
-    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${dropped ? 'dropped' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${tabsOver ? 'tabs-over' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
+    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${dropped ? 'dropped' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${tabsOver ? 'tabs-over' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
       <FilePicker />
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}
       {aimAt && lift() > 0 && <AimLine from={aimAt} />}

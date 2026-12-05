@@ -5,17 +5,18 @@ import { engine } from '../engine.ts';
 import { thumbUrl } from '../media.ts';
 import { hold, release as releaseHud, say } from '../hud.ts';
 import { SIDE_BAR, useSide } from '../layout.ts';
-import { copyClips, hasCopied, pasteCopied, setPrefs, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, getState, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetTransform, stackClips, selectClip, selectionHere, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXf, undo, updateClip, useStore } from '../store.ts';
+import { cancelExport } from '../exportRun.ts';
+import { copyClips, hasCopied, pasteCopied, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, getState, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetTransform, stackClips, selectClip, selectionHere, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXf, undo, updateClip, useStore } from '../store.ts';
 import { KEY_LABEL, allKeyTimes, animatedRows, hasKeyAt, hasKeys, rowTimes, sameKey, srcTime, tlTime } from '../keys.ts';
 import { PEAKS_PER_SEC } from '../wave.ts';
-import { MIN_CLIP, activeAt, optimizeLanes, clipDuration, clipEnd, fmtTime, gapAt, laneRemovable, stackTracks, totalOf } from '../timeline.ts';
+import { MIN_CLIP, activeAt, optimizeLanes, clipDuration, clipEnd, fmtTime, fmtTimecode, gapAt, laneRemovable, stackTracks, totalOf } from '../timeline.ts';
 import type { Clip, MediaInfo } from '../types.ts';
 import { aim, showDropPreview, whereAt } from '../dropAim.ts';
 import { endTake, playTake, recordingSeconds } from '../recorder.ts';
 import { fitFill } from './Preview.tsx';
 import { Pie } from './Pie.tsx';
 import { NavAid } from './NavAid.tsx';
-import { ArrowLeft, ArrowRight, DiamondIcon, ReplaceIcon, MicIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, TurnCcw, TurnCw, Undo } from './icons.tsx';
+import { ArrowLeft, ArrowRight, DiamondIcon, ReplaceIcon, MicIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, Undo, VolumeOff, VolumeOn, Close } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
 import { outputSize } from '../geometry.ts';
 
@@ -97,6 +98,25 @@ function RecNote() {
   );
 }
 
+/** while the video is made, the middle bar is only this: how far it is, and a button to stop */
+function ExportNote() {
+  const p = useStore((s) => s.exportProgress);
+  const pct = p ? Math.min(100, Math.floor((p.frame / Math.max(1, p.frames)) * 100)) : 0;
+  const text = p && p.parts > 1 ? `File ${p.part} of ${p.parts} · ${pct}%` : `Rendering · ${pct}%`;
+  return (
+    <div class="export-note" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Export progress">
+      <div class="export-bar">
+        <i style={{ width: `${pct}%`, '--p': `${pct}%` } as Record<string, string>} />
+        <span class="num">{text}</span>
+      </div>
+      <button class="export-cancel" onClick={cancelExport} aria-label="Cancel export">
+        <Close />
+        <span>Cancel</span>
+      </button>
+    </div>
+  );
+}
+
 export function Timeline() {
   const clips = useStore((s) => s.project.clips);
   const media = useStore((s) => s.project.media);
@@ -111,13 +131,9 @@ export function Timeline() {
   const gap = useStore((s) => s.gap);
   const handles = useStore((s) => s.handles);
   const fps = useStore((s) => s.project.settings.fps);
-  const [showFrames, setShowFrames] = useState(() => {
-    try {
-      return localStorage.getItem('wren:frames') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const timeShow = useStore((s) => s.prefs.timeShow);
+  const muted = useStore((s) => s.muted);
+  const exporting = useStore((s) => s.exporting);
   const multi = useStore((s) => s.multi);
   const waves = useStore((s) => s.waves);
   const bakes = useStore((s) => s.bakeProgress);
@@ -1494,13 +1510,19 @@ export function Timeline() {
     </button>
   );
 
-  const turnBtn = (
+  const muteBtn = (
     <button
       class="tl-btn"
-      aria-label={side ? 'Preview above timeline' : 'Preview beside timeline'}
-      onClick={() => (say(side ? 'Preview above the timeline' : 'Preview beside the timeline'), setPrefs({ layout: side ? 'stack' : 'side' }))}
+      aria-pressed={muted}
+      aria-label={muted ? 'Sound on' : 'Mute'}
+      onClick={() => {
+        const m = !getState().muted;
+        set({ muted: m });
+        engine.setMuted(m);
+        say(m ? 'Muted' : 'Sound on');
+      }}
     >
-      {side ? <TurnCw /> : <TurnCcw />}
+      {muted ? <VolumeOff /> : <VolumeOn />}
     </button>
   );
   const pasteBtn = (
@@ -1531,7 +1553,9 @@ export function Timeline() {
   return (
     <div class={`tl ${move ? 'dragging' : ''} ${carrying || sizing || dropped ? 'still' : ''} ${carrying === 'strip' && !frozen ? 'settling' : ''}`}>
       <div class="tl-bar" {...barProps} onClickCapture={(e) => barSwallow.current && (e.preventDefault(), e.stopPropagation())}>
-        {micOn ? (
+        {exporting ? (
+          <ExportNote />
+        ) : micOn ? (
           <>
             {playBtn}
             {micBtn}
@@ -1543,11 +1567,11 @@ export function Timeline() {
               <>
                 {playBtn}
                 {micBtn}
+                {muteBtn}
+                {splitBtn}
                 <button class="tl-btn" disabled={tight} onClick={() => (say('Simplify timeline'), optimizeWithFeedback())} aria-label="Simplify timeline">
                   <Simplify />
                 </button>
-                {splitBtn}
-                {turnBtn}
                 {pasteBtn}
               </>
             ) : mode === 'select' ? (
@@ -1610,7 +1634,7 @@ export function Timeline() {
             <div class="tl-ruler" style={{ height: `${RULER}px` }} {...barProps}>
               {ticks.map((t) => (
                 <span key={t} class="tl-tick num" style={{ left: `${padL + t * pps}px` }}>
-                  {showFrames ? Math.round(t * fps) : fmtTime(t, 0)}
+                  {timeShow === 'frames' ? Math.round(t * fps) : fmtTime(t, 0)}
                 </span>
               ))}
             </div>
@@ -1766,22 +1790,9 @@ export function Timeline() {
             })}
           </div>
         </div>
-        <button
-          class="tl-time num"
-          style={{ left: `${padL}px` }}
-          aria-label={showFrames ? 'Show time as minutes and seconds' : 'Show time as frame number'}
-          onClick={() => {
-            const v = !showFrames;
-            setShowFrames(v);
-            try {
-              localStorage.setItem('wren:frames', v ? '1' : '0');
-            } catch {
-              /* storage blocked */
-            }
-          }}
-        >
-          {showFrames ? Math.round(playhead * fps) : fmtTime(playhead, 2)}
-        </button>
+        <div class="tl-time num" style={{ left: `${padL}px` }} aria-live="off">
+          {timeShow === 'frames' ? Math.round(playhead * fps) : timeShow === 'both' ? fmtTimecode(playhead, fps) : fmtTime(playhead, 2)}
+        </div>
         <div class="tl-playhead" style={{ left: `${padL}px` }} />
       </div>
     </div>

@@ -97,11 +97,21 @@ export class PreviewEngine {
   openEnd = false;
   /** the sound of the strips is not played (a voice is being recorded) */
   silent = false;
+  /** the sound is switched off for the preview only (the middle bar's speaker) */
+  muted = false;
+  private get quiet(): boolean {
+    return this.silent || this.muted;
+  }
+  setMuted(m: boolean): void {
+    this.muted = m;
+    if (this.master) this.master.gain.value = this.quiet ? 0 : 1;
+    for (const pl of this.players) if (m) pl.video.muted = true;
+  }
   private master: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private buf = new Float32Array(1024);
   /** where the sound goes: through one gain and one meter, then out */
-  private out(): AudioNode {
+  private out(force = false): AudioNode {
     const a = this.actx!;
     if (!this.master) {
       this.master = a.createGain();
@@ -110,7 +120,7 @@ export class PreviewEngine {
       this.master.connect(this.analyser);
       this.analyser.connect(a.destination);
     }
-    this.master.gain.value = this.silent ? 0 : 1;
+    this.master.gain.value = this.quiet && !force ? 0 : 1;
     return this.master;
   }
   /** the loudness right now at the output (0 to 1, 1 and above is clipping) */
@@ -661,7 +671,7 @@ export class PreviewEngine {
       const wantT = sourceAt(clip, t);
       const own = !this.bakeable(clip);
       const vol = volumeAtTime(clip, t);
-      v.muted = !own || vol <= 0 || this.silent;
+      v.muted = !own || vol <= 0 || this.quiet;
       if (own) v.volume = Math.max(0, Math.min(1, vol));
       if (Math.abs(v.playbackRate - clip.speed) > 1e-3) {
         v.playbackRate = clip.speed;
@@ -841,7 +851,7 @@ export class PreviewEngine {
             gain.gain.value = volumeAtTime(c, c.at);
             src.connect(gain);
             gain.connect(tap);
-            const chain = connectAfx(actx, tap, this.out(), afxAtTime(c, c.at));
+            const chain = connectAfx(actx, tap, this.out(true), afxAtTime(c, c.at));
             const start = base + off;
             src.start(start);
             src.stop(start + buf.duration + 0.05);
@@ -881,6 +891,7 @@ export class PreviewEngine {
 
   stopAudition(): void {
     this.aud?.stop();
+    if (this.master) this.master.gain.value = this.quiet ? 0 : 1;
   }
 
   // ---------- transport ----------

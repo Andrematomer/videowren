@@ -16,6 +16,21 @@ import { TEXT_FONTS } from '../text.ts';
 let focusText: (() => void) | null = null;
 let blurText: (() => void) | null = null;
 let textFocused: (() => boolean) | null = null;
+/**
+ * iOS opens the keyboard only for a focus() that runs inside the touch's own end (touchend or click), not inside pointerup:
+ * a tap on a text sets this, and the touch's end does the focusing. Mouse and pen focus at once.
+ */
+let wantText = 0;
+if (typeof window !== 'undefined') {
+  const open = () => {
+    if (!wantText || performance.now() - wantText > 700) return;
+    wantText = 0;
+    blurText?.();
+    focusText?.();
+  };
+  window.addEventListener('touchend', open, true);
+  window.addEventListener('click', open, true);
+}
 
 export function Preview() {
   const project = useStore((s) => s.project);
@@ -523,7 +538,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
   /** the top-most visible strip under a point, or -1 for empty canvas */
   const hitAt = (cx: number, cy: number): number => hitsAt(cx, cy)[0] ?? -1;
   /** a tap on the picture: a strip under the finger is selected (or, in multi-selection, added or taken out); empty canvas selects nothing */
-  const pickAt = (cx: number, cy: number) => {
+  const pickAt = (cx: number, cy: number, touch = false) => {
     const st0 = getState();
     const i = hitAt(cx, cy);
     if (i < 0) return deselect();
@@ -534,6 +549,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       // a text: a tap on it opens the keyboard, in whatever mode the strip was (a field the phone still counts as focused would not open it
       // again, so it is let go first). Tapping somewhere else is what closes the keyboard.
       if (!st0.handles) set({ handles: true });
+      if (touch) return void (wantText = performance.now());
       blurText?.();
       return void focusText?.();
     }
@@ -961,7 +977,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
         autoPicked.current = false;
         return;
       }
-      pickAt(tp.x, tp.y);
+      pickAt(tp.x, tp.y, e.pointerType === 'touch');
     }
   };
   /** snaps to the closest of the eight tidy placements (quarter turn x fit/fill); again flips fit/fill */
