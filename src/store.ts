@@ -164,6 +164,12 @@ export function set(patch: Partial<State>): void {
   subs.forEach((f) => f());
 }
 
+/** a listener called after every change of the state (used by the debug view); returns the way to stop */
+export function onChange(f: () => void): () => void {
+  subs.add(f);
+  return () => void subs.delete(f);
+}
+
 export function useStore<T>(select: (s: State) => T): T {
   const ref = useRef(select);
   ref.current = select;

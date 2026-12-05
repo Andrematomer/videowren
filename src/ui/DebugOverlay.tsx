@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
+import { getState, onChange } from '../store.ts';
 
 /**
  * Debug view (Settings): draws every finger, pen and mouse pointer on the screen and logs what the page receives,
@@ -171,10 +172,35 @@ export function DebugOverlay() {
       g.globalAlpha = 1;
       out.textContent = `t=${now()}s  pointers down=${n}  touches=${touches}  ${innerWidth}x${innerHeight}\n` + lines.join('\n');
     };
+    // what the app itself decides: selection and mode changes, and the transform box appearing and disappearing in the page
+    const brief = () => {
+      const g = getState();
+      return `sel=${g.selected} multi=${g.multi.length} gap=${g.gap ? g.gap.track : '-'} edit=${g.handles ? 1 : 0} box=${g.boxMode ? 1 : 0} drawer=${g.drawer ?? '-'} play=${g.playing ? 1 : 0}`;
+    };
+    let last = brief();
+    const offState = onChange(() => {
+      const b = brief();
+      if (b !== last) {
+        last = b;
+        say('STATE ' + b);
+      }
+    });
+    let boxOn = !!document.querySelector('.tbox');
+    const mo = new MutationObserver(() => {
+      const on = !!document.querySelector('.tbox');
+      if (on !== boxOn) {
+        boxOn = on;
+        say(on ? 'BOX shown' : 'BOX hidden');
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
     raf = requestAnimationFrame(draw);
     say('debug view on');
+    say('STATE ' + last);
     return () => {
       cancelAnimationFrame(raf);
+      offState();
+      mo.disconnect();
       offs.forEach((f) => f());
     };
   }, []);
