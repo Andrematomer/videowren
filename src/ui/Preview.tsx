@@ -4,7 +4,8 @@ import { endFine as hudEndFine, hide, hold, release as releaseHud, say, startFin
 import { type Rect, baseScale, clampView, fitSegment, shownBox, tapCell, clampZoom, dragView, fitZoom, normAngle, outputSize, pinchView, snapEightCropped, snapView, snapViewCropped, type Pt } from '../geometry.ts';
 import { resolveClip } from '../keys.ts';
 import { DOUBLE_MS, editText, clipAt, selectionHere, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
-import { localPoint } from '../turn.ts';
+/** A touch point inside an element, in the element's own pixels (`r` is its bounding box). */
+const localPoint = (r: DOMRect, cx: number, cy: number): { x: number; y: number } => ({ x: cx - r.left, y: cy - r.top });
 import { activeAt, fmtTime, totalOf } from '../timeline.ts';
 import type { Clip, Crop, View } from '../types.ts';
 import { Pause, Play } from './icons.tsx';

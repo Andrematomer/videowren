@@ -12,7 +12,7 @@ import { activeAt, clipDuration, clipEnd, endOfTrack, overwriteOverlaps, freeTra
 import { NO_FX } from './layers.ts';
 import { DEFAULT_SETTINGS, emptyProject, type Clip, type Fx, type ExportSettings, type MediaInfo, type Project, type View } from './types.ts';
 
-export type Tool = 'replace' | 'speed' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline';
+export type Tool = 'replace' | 'speed' | 'audio' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline';
 export type Sheet = 'none' | 'export' | 'settings' | 'canvas' | 'help' | 'import';
 
 export interface Toast {
@@ -93,9 +93,11 @@ export interface AppPrefs {
   navAid: 'none' | 'voronoi' | 'grid';
   /** vibrate on holds, double taps and snaps (devices that support it) */
   haptics: boolean;
+  /** preview above the timeline ('stack'), or next to it ('side'); 'auto' follows the way the window is held */
+  layout: 'auto' | 'stack' | 'side';
 }
 
-export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 5, previewLong: 240, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none' };
+export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 5, previewLong: 240, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none', layout: 'auto' };
 
 function loadAppPrefs(): AppPrefs {
   try {
@@ -510,6 +512,36 @@ export function duplicateClip(index: number): void {
   const first = state.project.clips.length - copies.length;
   if (copies.length === 1) set({ selected: first });
   else set({ selected: first, multi: copies.map((c) => c.id) });
+}
+
+/** strips copied with the Copy button: a paste puts them at the yellow line with their spacing kept */
+let copied: Clip[] = [];
+export const hasCopied = (): boolean => copied.length > 0;
+export function forgetCopied(): void {
+  copied = [];
+}
+
+export function copyClips(): void {
+  const picked = targets().map((i) => state.project.clips[i]).filter((c): c is Clip => !!c);
+  if (picked.length === 0) return;
+  copied = picked.map((c) => ({ ...c }));
+  say(picked.length === 1 ? 'Copied' : `Copied ${picked.length} strips`);
+}
+
+/** pastes the copied strips; the first one starts at the yellow line, the others keep their distance, on the same lanes or the closest free ones */
+export function pasteCopied(): void {
+  if (copied.length === 0) return;
+  const base = Math.min(...copied.map((c) => c.at));
+  const fresh = copied.map((c) => ({ ...c, id: newId(), at: Math.max(0, state.playhead + (c.at - base)) }));
+  const hit = (a: Clip, b: Clip) => a.at < clipEnd(b) - 1e-6 && b.at < clipEnd(a) - 1e-6;
+  const free = (shift: number) => fresh.every((f) => !state.project.clips.some((o) => o.track === f.track + shift && hit({ ...f, track: f.track + shift }, o)));
+  let d = 0;
+  while (d < 400 && !free(d)) d++;
+  const made = fresh.map((f) => ({ ...f, track: f.track + d }));
+  edit((p) => ({ ...p, clips: [...p.clips, ...made] }));
+  const first = state.project.clips.length - made.length;
+  set({ selected: first, multi: made.length > 1 ? made.map((c) => c.id) : [], handles: false, drawer: null, gap: null });
+  say(made.length === 1 ? 'Pasted' : `Pasted ${made.length} strips`);
 }
 
 /** Deletes the selected strip, or every strip of the multi-selection. What came after stays where it is. */
@@ -1132,9 +1164,10 @@ export function ensureWave(id: string): void {
 export async function pasteFromEvent(dt: DataTransfer | null, mode: AddMode = 'time', toTray = true): Promise<boolean> {
   if (!dt) return false;
   const files = [...dt.files].filter((f) => /^(image|video|audio)\//.test(f.type) || isImageFile(f) || isAudioFile(f));
+  if (files.length) forgetCopied();
   if (files.length) return (toTray && files.length > 1 ? set({ tray: files, sheet: 'import', drawer: null }) : await importFiles(files, mode), true);
   const text = dt.getData('text/plain').trim();
-  if (text) return (await addTextClip(mode, text), true);
+  if (text) return (forgetCopied(), await addTextClip(mode, text), true);
   return false;
 }
 

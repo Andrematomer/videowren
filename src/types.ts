@@ -82,7 +82,7 @@ export interface XfKey {
   view: View;
   crop: Crop;
 }
-export type KeyName = 'volume' | 'opacity' | 'brightness' | 'contrast' | 'saturation' | 'warmth' | 'hue' | 'vignette' | 'sharpness' | 'pixelate' | 'chroma' | 'emboss' | 'deepfry';
+export type KeyName = 'volume' | 'opacity' | 'brightness' | 'contrast' | 'saturation' | 'warmth' | 'hue' | 'vignette' | 'sharpness' | 'pixelate' | 'chroma' | 'emboss' | 'deepfry' | 'reverb' | 'echo' | 'distortion' | 'muffle';
 /** the keyframes of a clip: between keys values ease in and out; before the first and after the last key they hold */
 export interface Keys {
   xf?: XfKey[];

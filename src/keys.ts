@@ -1,8 +1,9 @@
 import { NO_FX, NO_GRADE } from './layers.ts';
-import type { Clip, Crop, Fx, Grade, Key, KeyName, Keys, View, XfKey } from './types.ts';
+import { NO_AFX } from './audiofx.ts';
+import type { Afx, Clip, Crop, Fx, Grade, Key, KeyName, Keys, View, XfKey } from './types.ts';
 
 /** every single value that can be animated, in the order the rows are stacked on the strip */
-export const KEY_NAMES: KeyName[] = ['volume', 'opacity', 'brightness', 'contrast', 'saturation', 'warmth', 'hue', 'vignette', 'sharpness', 'pixelate', 'chroma', 'emboss', 'deepfry'];
+export const KEY_NAMES: KeyName[] = ['volume', 'opacity', 'brightness', 'contrast', 'saturation', 'warmth', 'hue', 'vignette', 'sharpness', 'pixelate', 'chroma', 'emboss', 'deepfry', 'reverb', 'echo', 'distortion', 'muffle'];
 
 /** the name on a strip row and in the tabs */
 export const KEY_LABEL: Record<KeyName | 'xf', string> = {
@@ -20,7 +21,13 @@ export const KEY_LABEL: Record<KeyName | 'xf', string> = {
   chroma: 'Color split',
   emboss: 'Emboss',
   deepfry: 'Deepfry',
+  reverb: 'Reverb',
+  echo: 'Echo',
+  distortion: 'Distortion',
+  muffle: 'Muffle',
 };
+
+const AFX_KEYS = ['reverb', 'echo', 'distortion', 'muffle'] as const;
 
 const GRADE_KEYS = ['brightness', 'contrast', 'saturation', 'warmth', 'hue'] as const;
 const FX_KEYS = ['vignette', 'sharpness', 'pixelate', 'chroma', 'emboss', 'deepfry'] as const;
@@ -76,6 +83,7 @@ function staticOf(c: Clip, n: KeyName): number {
   if (n === 'volume') return c.volume;
   if (n === 'opacity') return c.opacity ?? 1;
   if ((GRADE_KEYS as readonly string[]).includes(n)) return (c.grade as Grade | undefined)?.[n as keyof Grade] ?? 0;
+  if ((AFX_KEYS as readonly string[]).includes(n)) return (c.afx as Afx | undefined)?.[n as keyof Afx] ?? 0;
   return (c.fx as Fx | undefined)?.[n as keyof Fx] ?? 0;
 }
 
@@ -86,6 +94,10 @@ function withStatic(c: Clip, n: KeyName, v: number): Clip {
   if ((GRADE_KEYS as readonly string[]).includes(n)) {
     const g = { ...NO_GRADE, ...c.grade, [n]: v } as Grade;
     return { ...c, grade: g.brightness || g.contrast || g.saturation || g.warmth || g.hue ? g : undefined };
+  }
+  if ((AFX_KEYS as readonly string[]).includes(n)) {
+    const a = { ...NO_AFX, ...c.afx, [n]: v } as Afx;
+    return { ...c, afx: a.reverb || a.echo || a.distortion || a.muffle ? a : undefined };
   }
   const f = { ...NO_FX, ...c.fx, [n]: v } as Fx;
   return { ...c, fx: f.vignette || f.sharpness || f.pixelate || f.chroma || f.emboss || f.deepfry ? f : undefined };
@@ -118,6 +130,12 @@ export const volumeAtTime = (c: Clip, tl: number): number => {
   const list = c.keys?.p?.volume;
   return list && list.length ? Math.max(0, valueAt(list, srcTime(c, tl))) : c.volume;
 };
+
+/** true when the clip has sound effects, fixed or animated */
+export const hasAfx = (c: Clip): boolean => !!c.afx && (c.afx.reverb > 0 || c.afx.echo > 0 || c.afx.distortion > 0 || c.afx.muffle > 0) || AFX_KEYS.some((n) => (c.keys?.p?.[n]?.length ?? 0) > 0);
+
+/** the sound effects a clip has at timeline time tl */
+export const afxAtTime = (c: Clip, tl: number): Afx => resolveClip(c, tl).afx ?? NO_AFX;
 
 /** true when the clip can never be heard (so its sound is not even prepared) */
 export const neverLoud = (c: Clip): boolean => {
@@ -162,6 +180,7 @@ export function applyPatch(c: Clip, patch: Partial<Clip>, t: number, eps: number
     if (n === 'volume') return 'volume' in patch ? patch.volume : undefined;
     if (n === 'opacity') return 'opacity' in patch ? (patch.opacity ?? 1) : undefined;
     if ((GRADE_KEYS as readonly string[]).includes(n)) return 'grade' in patch ? ((patch.grade as Grade | undefined)?.[n as keyof Grade] ?? 0) : undefined;
+    if ((AFX_KEYS as readonly string[]).includes(n)) return 'afx' in patch ? ((patch.afx as Afx | undefined)?.[n as keyof Afx] ?? 0) : undefined;
     return 'fx' in patch ? ((patch.fx as Fx | undefined)?.[n as keyof Fx] ?? 0) : undefined;
   };
   const keep: Partial<Record<KeyName, number>> = {};

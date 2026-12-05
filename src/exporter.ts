@@ -17,8 +17,8 @@ import {
 } from 'mediabunny';
 import { audioBitrate, videoBitrate } from './bitrate.ts';
 import { mediaEntry, mediaFullBitmap } from './media.ts';
-import { connectAfx, isAfx } from './audiofx.ts';
-import { neverLoud, resolveClip, volumeAtTime } from './keys.ts';
+import { connectAfx } from './audiofx.ts';
+import { afxAtTime, hasAfx, neverLoud, resolveClip, volumeAtTime } from './keys.ts';
 import { outputSize } from './geometry.ts';
 import { applyAdjustment, drawLayer } from './layers.ts';
 import { resample, timeStretch } from './stretch.ts';
@@ -200,10 +200,11 @@ async function renderPartAudio(
     stretched.forEach((data, c) => ab.copyToChannel(data as Float32Array<ArrayBuffer>, c));
     const node = ctx.createBufferSource();
     node.buffer = ab;
-    if (isAfx(clip.afx)) {
+    if (hasAfx(clip)) {
       const tap = ctx.createGain();
       node.connect(tap);
-      connectAfx(ctx, tap, ctx.destination, clip.afx);
+      const chain = connectAfx(ctx, tap, ctx.destination, afxAtTime(clip, outStart));
+      if (clip.keys) for (let t = outStart + 0.05; t < outEnd + 0.05; t += 0.05) chain.set(afxAtTime(clip, Math.min(t, outEnd)), Math.max(0, Math.min(t, outEnd) - part.start));
     } else node.connect(ctx.destination);
     node.start(Math.max(0, outStart - part.start));
   }

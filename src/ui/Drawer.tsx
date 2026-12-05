@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { NO_AFX, isAfx } from '../audiofx.ts';
 import { NO_FX, NO_GRADE, isFx } from '../layers.ts';
-import { clipAt, editText, selectionHere, set, setSolidColor, setSpeed, targets, toggleValue, updateClip, useStore, type Tool } from '../store.ts';
+import { clipAt, editText, getState, selectionHere, set, setSolidColor, setSpeed, targets, toggleValue, updateClip, useStore, type Tool } from '../store.ts';
 import { TEXT_FONTS, autoOutline } from '../text.ts';
 import { MAX_SPEED, MIN_SPEED, clipDuration, fmtTime } from '../timeline.ts';
 import type { Afx, Fx, Grade, MediaInfo } from '../types.ts';
@@ -17,9 +17,6 @@ import { useSwap } from './swap.ts';
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 
-/** the loudness each clip had before it was muted, so tapping the speaker brings it back */
-const before = new Map<string, number>();
-
 interface TabDef {
   key: Tool;
   name: string;
@@ -31,8 +28,9 @@ const TABS: TabDef[] = [
   { key: 'color', name: 'Color', icon: () => <PaintBucket /> },
   { key: 'outline', name: 'Outline', icon: OutlineIcon },
   { key: 'speed', name: 'Speed', icon: Speed },
-  { key: 'look', name: 'Look', icon: Look },
-  { key: 'effects', name: 'Effects', icon: Effects },
+  { key: 'audio', name: 'Audio', icon: Sound },
+  { key: 'look', name: 'Adjustment', icon: Look },
+  { key: 'effects', name: 'Visual', icon: Effects },
 ];
 
 /** which tabs make sense for a clip of this media */
@@ -45,8 +43,8 @@ function tabsOf(m: MediaInfo): Tool[] {
   if (m.text !== undefined) return ['font', 'color', 'outline', 'look', 'effects'];
   if (m.solid !== undefined) return ['color', 'look', 'effects'];
   if (m.kind === 'image') return ['look', 'effects'];
-  if (m.kind === 'audio') return ['speed', 'effects'];
-  return ['speed', 'look', 'effects'];
+  if (m.kind === 'audio') return ['speed', 'audio'];
+  return m.hasAudio ? ['speed', 'audio', 'look', 'effects'] : ['speed', 'look', 'effects'];
 }
 
 /**
@@ -124,9 +122,9 @@ export function TabBar() {
 }
 
 /** A name that resets its slider when tapped (one tap: a second tap in a row is easy to mistake for the browser's own double-tap gestures) */
-function ResetLabel({ label, onReset }: { label: string; onReset: () => void }) {
+function ResetLabel({ label, onReset, changed }: { label: string; onReset: () => void; changed?: boolean }) {
   return (
-    <span class="dlabel" role="button" tabIndex={-1} onClick={onReset}>
+    <span class={`dlabel ${changed ? 'changed' : ''}`} role="button" tabIndex={-1} onClick={onReset}>
       {label}
     </span>
   );
@@ -209,15 +207,7 @@ export function Drawer() {
   const tab = sw.shown ?? shown;
   const dur = clipDuration(clip);
   const pct = Math.round(clip.volume * 100);
-  const audible = media.kind === 'audio' || (media.kind !== 'image' && !!media.hasAudio && media.text === undefined && media.solid === undefined && !media.adjust);
-  const seeing = media.kind !== 'audio';
   const setVol = (v: number) => updateClip(index, { volume: Math.min(4, Math.max(0, v / 100)) });
-  const toggleMute = () => {
-    if (clip.volume > 0) {
-      before.set(clip.id, clip.volume);
-      updateClip(index, { volume: 0 });
-    } else updateClip(index, { volume: before.get(clip.id) ?? 1 });
-  };
   const grade: Grade = clip.grade ?? NO_GRADE;
   const setGrade = (patch: Partial<Grade>) => {
     const g = { ...grade, ...patch };
@@ -233,12 +223,18 @@ export function Drawer() {
     const a = { ...afx, ...patch };
     updateClip(index, { afx: isAfx(a) ? a : undefined });
   };
+  /** sliders of the Audio tab: while one is held the picked strips are played on their own, looped, with every value as it is */
+  const heard = () => (targets().length > 1 ? targets() : [index]).map((i) => getState().project.clips[i]?.id).filter((id): id is string => !!id);
+  const audition = (on: boolean) => (on ? engine.audition(heard()) : engine.stopAudition());
+  useEffect(() => () => engine.stopAudition(), [tab]);
   const afxRow = (label: string, key: keyof Afx) =>
     row(
       label,
       `${Math.round(afx[key] * 100)}`,
       () => setAfx({ [key]: 0 }),
-      <Slider label={label} value={Math.round(afx[key] * 1000) / 10} min={0} max={100} step={1} fineStep={0.5} snaps={[0]} snapPx={12} valueText={`${Math.round(afx[key] * 100)}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => setAfx({ [key]: Math.round(v * 10) / 1000 })} />,
+      <Slider label={label} value={Math.round(afx[key] * 1000) / 10} min={0} max={100} step={1} fineStep={0.5} valueText={`${Math.round(afx[key] * 100)}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => setAfx({ [key]: Math.round(v * 10) / 1000 })} onHold={audition} />,
+      key,
+      afx[key] !== 0,
     );
   const srcT = srcTime(clip, playhead);
   const eps = sameKey(clip, fps);
@@ -257,17 +253,18 @@ export function Drawer() {
       label,
       `${Math.round(fx[key] * 100)}`,
       () => setFx({ [key]: 0 }),
-      <Slider label={label} value={Math.round(fx[key] * 1000) / 10} min={signed ? -100 : 0} max={100} step={1} fineStep={0.5} snaps={[0]} snapPx={12} valueText={`${Math.round(fx[key] * 100)}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => setFx({ [key]: Math.round(v * 10) / 1000 })} />,
+      <Slider label={label} value={Math.round(fx[key] * 1000) / 10} min={signed ? -100 : 0} max={100} step={1} fineStep={0.5} valueText={`${Math.round(fx[key] * 100)}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => setFx({ [key]: Math.round(v * 10) / 1000 })} />,
       key,
+      fx[key] !== 0,
     );
   const opacity = Math.round((clip.opacity ?? 1) * 100);
   const textColor = media.textColor ?? '#ffffff';
   const outlineColor = media.textOutline ?? autoOutline(textColor);
   const outlineWidth = ow ?? media.textWidth ?? 14;
 
-  const row = (label: string, value: string, reset: () => void, slider: preact.JSX.Element, key?: KeyName) => (
+  const row = (label: string, value: string, reset: () => void, slider: preact.JSX.Element, key?: KeyName, changed = false) => (
     <div class="drow">
-      <ResetLabel label={label} onReset={reset} />
+      <ResetLabel label={label} onReset={reset} changed={changed} />
       {slider}
       {key ? kfButton(key, value) : <span class="dval num">{value}</span>}
     </div>
@@ -279,8 +276,9 @@ export function Drawer() {
       label,
       `${v}`,
       () => setGrade({ [key]: 0 }),
-      <Slider label={label} value={v} min={-100} max={100} step={1} fineStep={0.5} snaps={[0]} snapPx={12} valueText={`${v}`} toast={(x) => (deg ? `${Math.round(x * 1.8)}°` : `${Math.round(x * 10) / 10}`)} onChange={(x) => setGrade({ [key]: Math.round(x * 10) / 1000 })} />,
+      <Slider label={label} value={v} min={-100} max={100} step={1} fineStep={0.5} valueText={`${v}`} toast={(x) => (deg ? `${Math.round(x * 1.8)}°` : `${Math.round(x * 10) / 10}`)} onChange={(x) => setGrade({ [key]: Math.round(x * 10) / 1000 })} />,
       key as KeyName,
+      v !== 0,
     );
   };
 
@@ -319,21 +317,21 @@ export function Drawer() {
 
         {tab === 'outline' && (
           <section>
-            {row('Thickness', `${outlineWidth}`, () => each((i) => void editText(i, { width: 14 })), <Slider label="Outline thickness" value={outlineWidth} min={0} max={40} step={1} fineStep={0.5} snaps={[0, 14]} snapPx={10} valueText={`${outlineWidth}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => {
+            {row('Thickness', `${outlineWidth}`, () => each((i) => void editText(i, { width: 14 })), <Slider label="Outline thickness" value={outlineWidth} min={0} max={40} step={1} fineStep={0.5} valueText={`${outlineWidth}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => {
               const w = Math.round(v);
               const my = ++owSeq.current;
               setOw(w);
               void Promise.all(
                 (targets().length > 1 ? targets() : [index]).map((i) => editText(i, { width: w })),
               ).then(() => owSeq.current === my && setOw(null));
-            }} />)}
+            }} />, undefined, outlineWidth !== 14)}
             <ColorRow label="Outline color" value={outlineColor} onPick={(c) => each((i) => void editText(i, { outline: c }))} />
           </section>
         )}
 
         {tab === 'speed' && (
           <section>
-            {row('Speed', `${clip.speed.toFixed(2).replace(/0$/, '')}×`, () => setSpeed(index, 1), <Slider label="Speed" value={clip.speed} min={MIN_SPEED} max={MAX_SPEED} log snaps={SPEEDS} snapPx={12} step={0.05} fineStep={0.01} valueText={`${clip.speed} times`} onChange={(v) => setSpeed(index, v)} />)}
+            {row('Speed', `${clip.speed.toFixed(2).replace(/0$/, '')}×`, () => setSpeed(index, 1), <Slider label="Speed" value={clip.speed} min={MIN_SPEED} max={MAX_SPEED} log step={0.05} fineStep={0.01} valueText={`${clip.speed} times`} onChange={(v) => setSpeed(index, v)} />, undefined, clip.speed !== 1)}
             {media.hasAudio && (
               <div class="seg" role="group" aria-label="Pitch">
                 <button class={clip.keepPitch ? 'on' : ''} aria-pressed={clip.keepPitch} onClick={() => updateClip(index, { keepPitch: true })}>
@@ -349,45 +347,32 @@ export function Drawer() {
 
         {tab === 'replace' && <ReplacePanel />}
 
+        {tab === 'audio' && (
+          <section>
+            {row('Volume', `${pct}%`, () => setVol(100), <Slider label="Volume" value={Math.round(clip.volume * 1000) / 10} min={0} max={400} step={1} fineStep={0.5} valueText={pct === 0 ? 'muted' : `${pct} percent`} toast={(v) => (v <= 0 ? 'Muted' : `${Math.round(v * 10) / 10}%`)} onChange={setVol} onHold={audition} />, 'volume', pct !== 100)}
+            {afxRow('Reverb', 'reverb')}
+            {afxRow('Echo', 'echo')}
+            {afxRow('Distortion', 'distortion')}
+            {afxRow('Muffle', 'muffle')}
+            <p class="hint">Hold a slider to hear the strip on its own, looped, with all of these settings. Tap a name to reset that slider.</p>
+          </section>
+        )}
+
         {tab === 'effects' && (
           <section>
-            {audible && (
-              <>
-                {seeing && <h4 class="dsub">Sound</h4>}
-                <div class="drow">
-                  <span class="vlabel">
-                    <button class={`speaker ${pct === 0 ? 'muted' : ''}`} onClick={toggleMute} aria-label={pct === 0 ? 'Unmute' : 'Mute'} aria-pressed={pct === 0}>
-                      {pct === 0 ? <Mute /> : <Sound />}
-                    </button>
-                    <ResetLabel label="Volume" onReset={() => setVol(100)} />
-                  </span>
-                  <Slider label="Volume" value={Math.round(clip.volume * 1000) / 10} min={0} max={400} step={1} fineStep={0.5} snaps={[0, 100, 200, 300, 400]} snapPx={14} valueText={pct === 0 ? 'muted' : `${pct} percent`} toast={(v) => (v <= 0 ? 'Muted' : `${Math.round(v * 10) / 10}%`)} onChange={setVol} />
-                  {kfButton('volume', pct === 0 ? 'Muted' : `${pct}%`)}
-                </div>
-                {afxRow('Reverb', 'reverb')}
-                {afxRow('Echo', 'echo')}
-                {afxRow('Distortion', 'distortion')}
-                {afxRow('Muffle', 'muffle')}
-              </>
-            )}
-            {seeing && (
-              <>
-                {audible && <h4 class="dsub">Picture</h4>}
-                {fxRow('Vignette', 'vignette', true)}
-                {fxRow('Sharpness', 'sharpness', true)}
-                {fxRow('Pixelate', 'pixelate')}
-                {fxRow('Emboss', 'emboss', true)}
-                {fxRow('Color split', 'chroma', true)}
-                {fxRow('Deepfry', 'deepfry')}
-              </>
-            )}
+            {fxRow('Vignette', 'vignette', true)}
+            {fxRow('Sharpness', 'sharpness', true)}
+            {fxRow('Pixelate', 'pixelate')}
+            {fxRow('Emboss', 'emboss', true)}
+            {fxRow('Color split', 'chroma', true)}
+            {fxRow('Deepfry', 'deepfry')}
             <p class="hint">Tap a name to reset that slider.</p>
           </section>
         )}
 
         {tab === 'look' && (
           <section>
-            {row('Opacity', `${opacity}%`, () => updateClip(index, { opacity: undefined }), <Slider label="Opacity" value={Math.round((clip.opacity ?? 1) * 1000) / 10} min={0} max={100} step={1} fineStep={0.5} snaps={[100]} snapPx={14} valueText={`${opacity} percent`} toast={(v) => `${Math.round(v * 10) / 10}%`} onChange={(v) => updateClip(index, { opacity: v >= 99.95 ? undefined : Math.max(0, v) / 100 })} />, 'opacity')}
+            {row('Opacity', `${opacity}%`, () => updateClip(index, { opacity: undefined }), <Slider label="Opacity" value={Math.round((clip.opacity ?? 1) * 1000) / 10} min={0} max={100} step={1} fineStep={0.5} valueText={`${opacity} percent`} toast={(v) => `${Math.round(v * 10) / 10}%`} onChange={(v) => updateClip(index, { opacity: v >= 99.95 ? undefined : Math.max(0, v) / 100 })} />, 'opacity', opacity !== 100)}
             {gradeRow('Brightness', 'brightness')}
             {gradeRow('Contrast', 'contrast')}
             {gradeRow('Saturation', 'saturation')}

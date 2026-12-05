@@ -195,7 +195,7 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
             {showSlider && s.bitrateMbps !== null && (
               <div class="rate-slider">
                 <div class="rate-now num">{fmtMbps(s.bitrateMbps * 1e6)}</div>
-                <Slider label="Video bitrate" value={s.bitrateMbps} min={RATE_STOPS[0]} max={RATE_STOPS[RATE_STOPS.length - 1]!} marks={RATE_STOPS} log step={0.05} fineStep={0.01} valueText={`${s.bitrateMbps} megabits per second`} onChange={(v) => setN({ bitrateMbps: Math.round(v * 100) / 100 })} />
+                <Slider label="Video bitrate" value={s.bitrateMbps} min={RATE_STOPS[0]} max={RATE_STOPS[RATE_STOPS.length - 1]!} log step={0.05} fineStep={0.01} valueText={`${s.bitrateMbps} megabits per second`} onChange={(v) => setN({ bitrateMbps: Math.round(v * 100) / 100 })} />
               </div>
             )}
             <p class="hint num">

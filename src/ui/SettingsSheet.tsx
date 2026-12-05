@@ -65,6 +65,17 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         
       </Plain>
 
+      <Plain title="Preview and timeline">
+        <div class="chips" role="group" aria-label="Where the preview sits">
+          {([['auto', 'Follow the phone'], ['stack', 'Preview above'], ['side', 'Preview beside']] as const).map(([v, label]) => (
+            <button key={v} class={`chip ${prefs.layout === v ? 'on' : ''}`} aria-pressed={prefs.layout === v} onClick={() => setPrefs({ layout: v })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p class="hint">The middle bar's rotate button switches between the two. "Follow the phone" puts the preview beside the timeline while the phone is held sideways and above it while it is upright.</p>
+      </Plain>
+
       <Plain title="Timeline texture while scrolling (experimental)">
         <div class="chips" role="group" aria-label="Timeline texture while scrolling or zooming">
           {([['none', 'None'], ['voronoi', 'Cells'], ['grid', 'Grid lines']] as const).map(([v, label]) => (
@@ -88,7 +99,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         {!prefs.rowAuto && (
           <div class="rate-slider">
             <div class="rate-now num">{Math.round(prefs.rowScale * 100)}%</div>
-            <Slider label="Timeline strip height" value={prefs.rowScale} min={0.5} max={2} step={0.05} fineStep={0.01} snaps={[1]} snapPx={14} valueText={`${Math.round(prefs.rowScale * 100)} percent`} onChange={(v) => setPrefs({ rowScale: Math.round(v * 100) / 100 })} />
+            <Slider label="Timeline strip height" value={prefs.rowScale} min={0.5} max={2} step={0.05} fineStep={0.01} valueText={`${Math.round(prefs.rowScale * 100)} percent`} onChange={(v) => setPrefs({ rowScale: Math.round(v * 100) / 100 })} />
           </div>
         )}
       </Plain>

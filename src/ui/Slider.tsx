@@ -13,14 +13,8 @@ export interface SliderProps {
   min: number;
   max: number;
   onChange: (v: number) => void;
-  /** values the slider is drawn with ticks for and is pulled towards */
-  snaps?: readonly number[];
-  /** ticks that are only drawn, nothing is pulled to them */
-  marks?: readonly number[];
-  /** true: only the snap values can be chosen (until the thumb is held for fine control) */
-  snapAlways?: boolean;
-  /** how close (px) a value has to be to a snap value to be pulled to it */
-  snapPx?: number;
+  /** called with true when a finger takes the slider and with false when it lets go (used to audition sound while a sound slider is held) */
+  onHold?: (on: boolean) => void;
   /** granularity of free values */
   step?: number;
   /** granularity in fine mode */
@@ -33,9 +27,9 @@ export interface SliderProps {
 }
 
 /**
- * A slider made for thumbs: a 48 px tall touch area, optional snap points, and a hidden precision mode:
- * press and hold the thumb still, then slide, and the thumb moves a tenth as far as the finger with
- * snapping off (the same trick as the trim handles).
+ * A slider made for thumbs: a 48 px tall touch area, and a hidden precision mode:
+ * press and hold the thumb still, then slide, and the thumb moves a tenth as far as the finger 
+ * (the same trick as the trim handles).
  */
 export function Slider(p: SliderProps) {
   const track = useRef<HTMLDivElement>(null);
@@ -53,12 +47,6 @@ export function Slider(p: SliderProps) {
   const pick = (f: number, fineMode: boolean): number => {
     const raw = fromFrac(f);
     if (fineMode) return round(raw, p.fineStep ?? (p.step ?? 1) / 10);
-    const snaps = p.snaps;
-    if (snaps && snaps.length) {
-      let best = snaps[0]!;
-      for (const s of snaps) if (Math.abs(toFrac(s) - f) < Math.abs(toFrac(best) - f)) best = s;
-      if (p.snapAlways || Math.abs(toFrac(best) - f) * width() <= (p.snapPx ?? 14)) return best;
-    }
     return round(raw, p.step ?? 1);
   };
   const fracAt = (clientX: number) => {
@@ -67,8 +55,6 @@ export function Slider(p: SliderProps) {
   };
   const emit = (v: number) => {
     if (v === latest.current.value) return;
-    // entering a snap value (not in fine mode) ticks once
-    if (!drag.current?.fine && latest.current.snaps?.includes(v)) haptic(6);
     latest.current.onChange(v);
     const t = latest.current.toast?.(v);
     if (t !== undefined && drag.current) (drag.current.fine ? fineValue(t) : hold(t));
@@ -96,6 +82,7 @@ export function Slider(p: SliderProps) {
   const down = (e: PointerEvent) => {
     e.preventDefault();
     if (drag.current) clearTimeout(drag.current.timer); // a stale drag (lost finger) is dropped
+    latest.current.onHold?.(true);
     engine.holding = true; // the picture is drawn small while the slider moves; the full-size one comes when the finger lets go
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const r = track.current!.getBoundingClientRect();
@@ -128,6 +115,7 @@ export function Slider(p: SliderProps) {
     endFine();
     releaseHud();
     engine.letGo();
+    latest.current.onHold?.(false);
   };
   const key = (e: KeyboardEvent) => {
     const step = p.step ?? 1;
@@ -155,9 +143,6 @@ export function Slider(p: SliderProps) {
       <div class="sl-track" ref={track}>
         <div class="sl-rail" />
         <div class="sl-fill" style={{ width: `${f * 100}%` }} />
-        {(p.marks ?? p.snaps)?.map((s) => (
-          <i key={s} class="sl-tick" style={{ left: `${Math.min(1, Math.max(0, toFrac(s))) * 100}%` }} />
-        ))}
         <div class="sl-thumb" style={{ left: `${f * 100}%` }} />
       </div>
     </div>

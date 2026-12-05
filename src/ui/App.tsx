@@ -1,11 +1,9 @@
 import { blockOtherFingers } from './block.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { engine } from '../engine.ts';
-import { outputSize } from '../geometry.ts';
-import { setQuarter } from '../turn.ts';
 import { canPromptInstall, isAndroid, isIOS, isMobile, isStandalone, onInstallChange, promptInstall } from '../install.ts';
 import { activeAt } from '../timeline.ts';
-import { toast as say, deleteClip, deselect, duplicateClip, getState, importFiles, pasteFromEvent, redo, setMulti, removeGap, removeLane, restore, set, splitAtPlayhead, undo, useStore } from '../store.ts';
+import { toast as say, copyClips, hasCopied, pasteCopied, deleteClip, deselect, duplicateClip, getState, importFiles, pasteFromEvent, redo, setMulti, removeGap, removeLane, restore, set, splitAtPlayhead, undo, useStore } from '../store.ts';
 import { CanvasSheet } from './CanvasSheet.tsx';
 import { HelpSheet } from './HelpSheet.tsx';
 import { ImportSheet } from './ImportSheet.tsx';
@@ -16,6 +14,8 @@ import { Preview } from './Preview.tsx';
 import { Drawer, TabBar } from './Drawer.tsx';
 import { SettingsSheet } from './SettingsSheet.tsx';
 import { saveFrame } from '../frame.ts';
+import { say as hint } from '../hud.ts';
+import { SIDE_BAR, SIDE_TABS, useSide } from '../layout.ts';
 import { aim, dragCtl, lift, liftX, showDropPreview, whereAt } from '../dropAim.ts';
 import { isAudioFile, isImageFile } from '../media.ts';
 import { Timeline } from './Timeline.tsx';
@@ -43,20 +43,44 @@ export function App() {
   const focus = useStore((s) => s.focus);
   const locked = useStore((s) => s.locked);
   const slide = useStore((s) => s.slide);
-  // Full preview of a wide project on a portrait screen: the whole screen is turned a quarter, so the wide picture fills it
-  // (the buttons turn with it). A screen that is already wide (a tab turned by the browser) needs nothing.
-  const wide = useStore((s) => {
-    const o = outputSize(s.project);
-    return o.w > o.h;
-  });
-  const [portrait, setPortrait] = useState(() => window.innerHeight >= window.innerWidth);
+  const side = useSide();
+  // preview beside the timeline: the preview column's width (the middle bar's column sits between the two)
+  const [vw, setVw] = useState(window.innerWidth);
   useEffect(() => {
-    const f = () => setPortrait(window.innerHeight >= window.innerWidth);
+    const f = () => setVw(window.innerWidth);
     window.addEventListener('resize', f);
     return () => window.removeEventListener('resize', f);
   }, []);
-  const turn: 0 | 90 | -90 = focus && wide && portrait ? 90 : 0;
-  useEffect(() => setQuarter(turn), [turn]);
+  const [pvWish, setPvWish] = useState(() => {
+    try {
+      return Number(localStorage.getItem('pocket-cut-nla:pv-width')) || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const pvW = Math.max(64, Math.min(pvWish || Math.round(vw * 0.4), vw - SIDE_BAR - 90));
+  // the tabs need room: when the timeline column is too narrow for them they reach under the bar column and the preview, to the left
+  const tabsOver = side && vw - pvW - SIDE_BAR < SIDE_TABS;
+  useEffect(() => {
+    const f = (e: Event) => setPvWish((e as CustomEvent<number>).detail);
+    window.addEventListener('pc-pv-width', f);
+    return () => window.removeEventListener('pc-pv-width', f);
+  }, []);
+  // a mouse resting on a bar button names it at once (a finger has no hover)
+  useEffect(() => {
+    let last: Element | null = null;
+    const over = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      const b = (e.target as Element | null)?.closest?.('.tl-bar button, .focus-bar button, .tabbar button');
+      if (b === last) return;
+      last = b ?? null;
+      if (!b) return;
+      const name = b.getAttribute('aria-label') || b.textContent?.trim();
+      if (name) hint(name.replace(/ \(.*\)$/, ''), 1400);
+    };
+    document.addEventListener('pointerover', over);
+    return () => document.removeEventListener('pointerover', over);
+  }, []);
   // a closed sheet stays for a moment so it can slide out
   const [lastSheet, setLastSheet] = useState<typeof sheet>('none');
   const [leaving, setLeaving] = useState(false);
@@ -76,6 +100,7 @@ export function App() {
   const [aimAt, setAimAt] = useState<{ x: number; y: number } | null>(null);
   const toast = useStore((s) => s.toast);
   const [hAnim, setHAnim] = useState(false);
+  const [dropped, setDropped] = useState(false);
   const [tlH, setTlH] = useState(() => {
     try {
       return Number(localStorage.getItem('pocket-cut-nla:tl-height')) || 200;
@@ -270,7 +295,7 @@ export function App() {
         wasCarrying.current = true;
         const app = document.querySelector('.app');
         const stage = document.querySelector('.stage') as HTMLElement | null;
-        if (!app || !stage) return;
+        if (!app || !stage || app.classList.contains('side')) return; // side by side: the panes stay as they are
         const cs = getComputedStyle(stage);
         const cur = parseFloat(getComputedStyle(app).getPropertyValue('--tl-h')) || 200;
         const bars = (document.querySelector('.tl-bar') as HTMLElement | null)?.offsetHeight ?? 0;
@@ -281,7 +306,9 @@ export function App() {
       }
     } else if (wasCarrying.current) {
       wasCarrying.current = false;
-      window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: userTlH(), anim: true } }));
+      window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: userTlH(), anim: false } }));
+      setDropped(true);
+      window.setTimeout(() => setDropped(false), 450);
     }
   }, [carrying]);
 
@@ -356,6 +383,7 @@ export function App() {
         else if (under.length > 0) setMulti(under);
         else setMulti(all);
       }
+      else if (mod && k === 'c' && g.selected >= 0 && !window.getSelection()?.toString()) (e.preventDefault(), copyClips());
       else if (mod && k === 'd') (e.preventDefault(), g.selected >= 0 && (engine.pause(), duplicateClip(g.selected)));
       else if (mod || e.altKey) return;
       else if (k === ' ') (e.preventDefault(), g.playing ? engine.pause() : void engine.play());
@@ -379,14 +407,14 @@ export function App() {
       if (getState().sheet !== 'none') return;
       e.preventDefault();
       engine.pause();
-      void pasteFromEvent(e.clipboardData).then((ok) => ok || say('The clipboard has no picture, video, sound or text.'));
+      void pasteFromEvent(e.clipboardData).then((ok) => ok || (hasCopied() ? pasteCopied() : say('The clipboard has no picture, video, sound or text.')));
     };
     window.addEventListener('paste', paste);
     return () => window.removeEventListener('paste', paste);
   }, []);
 
   return (
-    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${turn ? (turn > 0 ? 'turned-cw' : 'turned-ccw') : ''}`} style={{ '--tl-h': `${tlH}px` } as Record<string, string>}>
+    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${dropped ? 'dropped' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${tabsOver ? 'tabs-over' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
       <FilePicker />
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}
       {aimAt && lift() > 0 && <AimLine from={aimAt} />}

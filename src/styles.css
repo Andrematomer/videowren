@@ -1549,7 +1549,10 @@ label.cta {
 }
 .dlabel {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--text);
+}
+.dlabel.changed {
+  color: var(--accent);
 }
 .dval {
   font-size: 13px;
@@ -2418,32 +2421,6 @@ label.cta {
   }
 }
 
-/* full preview on a phone locked to portrait but held on its side: the screen is turned in code */
-.app.turned-cw,
-.app.turned-ccw {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100dvh;
-  height: 100dvw;
-  transform-origin: top left;
-}
-.app.turned-cw {
-  transform: translateX(100dvw) rotate(90deg);
-}
-.app.turned-ccw {
-  transform: translateY(100dvh) rotate(-90deg);
-}
-.app.turned-cw .editor.focus,
-.app.turned-ccw .editor.focus {
-  flex-direction: row;
-}
-.app.turned-cw .focus-bar,
-.app.turned-ccw .focus-bar {
-  flex-direction: column;
-  justify-content: center;
-  padding: 8px 12px 8px 8px;
-}
 .tl-inner {
   overflow: hidden;
 }
@@ -2466,13 +2443,6 @@ label.cta {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
-/* the turned screen is as wide as the phone is tall: no centered 560 px column */
-.app.turned-cw .editor,
-.app.turned-ccw .editor {
-  max-width: none;
-  margin: 0;
-  width: 100%;
-}
 
 /* box select */
 .tl-box {
@@ -2490,18 +2460,6 @@ label.cta {
   -webkit-touch-callout: none;
 }
 
-/* the turned screen has no notch or home bar on its top and bottom edges: the real insets sit on its left (or right) edge */
-.app.turned-cw,
-.app.turned-ccw {
-  --safe-t: 0px;
-  --safe-b: 0px;
-}
-.app.turned-cw .stage {
-  padding-left: calc(env(safe-area-inset-top, 0px) + 8px);
-}
-.app.turned-ccw .stage {
-  padding-right: calc(env(safe-area-inset-top, 0px) + 8px);
-}
 
 /* round 10 */
 .add-menu.down {
@@ -3842,8 +3800,12 @@ button.tl-time.tap {
   transition: none !important;
 }
 .app.carry .tl-bar,
-.app.carry .tabbar {
+.app.carry .tabbar,
+.app.dropped .tl-bar,
+.app.dropped .tabbar,
+.app.dropped .drawer {
   transition: none;
+  animation: none;
 }
 
 /* the few frames in which the panes are still changing size: the lanes would be drawn in places that are about to change */
@@ -3925,18 +3887,138 @@ button.tl-time.tap {
 .drawer .sound {
   flex-wrap: nowrap;
 }
-.vlabel {
-  display: flex;
-  align-items: center;
-  gap: 2px;
+
+/* every button of the middle bar is the same size (eight in each set) */
+.tl-bar .play,
+.tl-bar .tl-btn {
+  flex: 1 1 0;
   min-width: 0;
+  max-width: 54px;
+  width: auto;
+  height: 40px;
+  border-radius: 20px;
 }
-.vlabel .speaker {
-  width: 30px;
-  height: 30px;
-  margin-left: -6px;
+.tl-bar .play svg,
+.tl-bar .tl-btn svg {
+  width: 22px;
+  height: 22px;
 }
-.vlabel .speaker svg {
-  width: 18px;
-  height: 18px;
+
+/* ---- preview beside the timeline: preview | middle bar as a column | timeline, the tabs along the bottom of the timeline ---- */
+.app.side .editor {
+  display: grid;
+  grid-template-columns: var(--pv-w) 52px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding-top: calc(var(--safe-t) + 4px);
+  padding-bottom: 0;
+}
+.app.side .stage {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  min-height: 0;
+  padding: 2px 0;
+}
+.app.side .tl {
+  display: contents;
+}
+.app.side .tl-bar {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 4px;
+  max-height: none;
+  min-height: 0;
+  overflow: visible;
+}
+.app.side .tl-bar > .tl-btn,
+.app.side .tl-bar > .play {
+  flex: 1 1 0;
+  width: 40px;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  max-height: 42px;
+  border-radius: 20px;
+}
+.app.side .tl-bar .rec-note {
+  display: none;
+}
+.app.side .tl-wrap {
+  grid-column: 3;
+  grid-row: 1;
+  min-height: 0;
+  margin: 0 8px 0 0;
+}
+.app.side .tl-wrap .tl-scroll {
+  height: 100%;
+}
+.app.side .tabbar {
+  position: relative;
+  inset: auto;
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: end;
+  width: max(100%, 330px);
+  max-height: none;
+}
+.app.side.tabs-over .stage,
+.app.side.tabs-over .tl-bar {
+  grid-row: 1;
+}
+.app.side.tabs-over .tabbar {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  width: auto;
+}
+.app.side .drawer {
+  left: calc(var(--pv-w) + 52px);
+  right: 0;
+  bottom: var(--tabbar-h);
+}
+.app.side.tabs-over .drawer {
+  left: 0;
+}
+/* carrying in this layout leaves the panes where they are */
+.app.side.carry .tl-bar,
+.app.side.carry .tabbar {
+  max-height: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.app.side .tl-ruler {
+  touch-action: pan-x pan-y;
+}
+.app.side .editor.focus {
+  display: flex;
+}
+.app.side .editor.focus .stage {
+  grid-column: auto;
+  grid-row: auto;
+}
+@media (min-width: 700px) {
+  .app.side .tl-bar {
+    width: auto;
+    max-width: none;
+    margin: 0;
+  }
+  .app.side .tabbar {
+    max-width: none;
+    margin: 0;
+  }
+  .app.side .editor:not(.focus) .drawer {
+    max-width: none;
+    left: calc(var(--pv-w) + 52px);
+    right: 0;
+    width: auto;
+    --dx: 0px;
+    transform: none;
+  }
+  .app.side.tabs-over .editor:not(.focus) .drawer {
+    left: 0;
+  }
 }

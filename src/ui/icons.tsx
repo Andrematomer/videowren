@@ -72,6 +72,20 @@ export const Trash = () => (
     <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
   </I>
 );
+export const TurnCcw = () => (
+  <I>
+    <path d="M20 11v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+    <path d="M14 3l-3 3 3 3" />
+    <path d="M11 6h5a4 4 0 0 1 4 4v1" />
+  </I>
+);
+export const TurnCw = () => (
+  <I>
+    <path d="M4 11v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-4" />
+    <path d="M10 3l3 3-3 3" />
+    <path d="M13 6H8a4 4 0 0 0-4 4v1" />
+  </I>
+);
 export const Copy = () => (
   <I>
     <rect x="8" y="8" width="12" height="12" rx="2" />

@@ -25,24 +25,25 @@ function impulse(ctx: BaseAudioContext): AudioBuffer {
   return ir;
 }
 
-function curve(amount: number): Float32Array<ArrayBuffer> {
+function curve(): Float32Array<ArrayBuffer> {
   const n = 2048;
-  const k = 1 + amount * 40;
   const out = new Float32Array(n);
-  const norm = Math.tanh(k);
-  for (let i = 0; i < n; i++) out[i] = Math.tanh((i / (n - 1) * 2 - 1) * k) / norm;
+  const norm = Math.tanh(3);
+  for (let i = 0; i < n; i++) out[i] = Math.tanh((i / (n - 1) * 2 - 1) * 3) / norm;
   return out;
 }
 
 export interface AfxChain {
-  /** changes the amounts while the sound keeps playing */
-  set(a: Afx): void;
+  /** changes the amounts; with `at` (seconds on an offline context) the change is a smooth ramp that ends there */
+  set(a: Afx, at?: number): void;
 }
 
 /** connects input -> effects -> output; every stage is there, and stays silent at 0 */
 export function connectAfx(ctx: BaseAudioContext, input: AudioNode, output: AudioNode, a: Afx): AfxChain {
   const dry = ctx.createGain();
+  const drive = ctx.createGain();
   const dist = ctx.createWaveShaper();
+  dist.curve = curve();
   dist.oversample = '2x';
   const distWet = ctx.createGain();
   const distDry = ctx.createGain();
@@ -61,7 +62,7 @@ export function connectAfx(ctx: BaseAudioContext, input: AudioNode, output: Audi
   const echoWet = ctx.createGain();
 
   input.connect(distDry).connect(pre);
-  input.connect(dist).connect(distWet).connect(pre);
+  input.connect(drive).connect(dist).connect(distWet).connect(pre);
   pre.connect(low);
   low.connect(dry).connect(sum);
   low.connect(room).connect(roomWet).connect(sum);
@@ -70,14 +71,14 @@ export function connectAfx(ctx: BaseAudioContext, input: AudioNode, output: Audi
   delay.connect(echoWet).connect(sum);
   sum.connect(output);
 
-  let shaped = -1;
-  const set = (v: Afx) => {
+  const set = (v: Afx, at?: number) => {
     const t = ctx.currentTime;
-    const ease = (p: AudioParam, x: number) => (ctx instanceof OfflineAudioContext ? void (p.value = x) : p.setTargetAtTime(x, t, 0.02));
-    if (v.distortion !== shaped) {
-      shaped = v.distortion;
-      dist.curve = curve(Math.max(0.02, v.distortion));
-    }
+    const ease = (p: AudioParam, x: number) => {
+      if (at !== undefined) p.linearRampToValueAtTime(x, at);
+      else if (ctx instanceof OfflineAudioContext) p.value = x;
+      else p.setTargetAtTime(x, t, 0.02);
+    };
+    ease(drive.gain, 1 + v.distortion * 7);
     ease(distDry.gain, 1 - v.distortion);
     ease(distWet.gain, v.distortion * 0.3);
     ease(low.frequency, 20000 * Math.pow(500 / 20000, v.muffle));

@@ -1,8 +1,8 @@
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
-import { connectAfx, isAfx, type AfxChain } from './audiofx.ts';
+import { connectAfx, type AfxChain } from './audiofx.ts';
 import { bakedAudio, keyOf } from './bake.ts';
 import { applyAdjustment, drawLayer } from './layers.ts';
-import { neverLoud, resolveClip, volumeAtTime } from './keys.ts';
+import { afxAtTime, hasAfx, neverLoud, resolveClip, volumeAtTime } from './keys.ts';
 import { activeAt, clipEnd, sourceAt, totalOf } from './timeline.ts';
 import type { Clip, Crop, Project, View } from './types.ts';
 
@@ -714,7 +714,7 @@ export class PreviewEngine {
     const active = new Set(activeAt(clips, t).map((i) => clips[i]!.id));
     for (const [id, s] of this.sounds) {
       const c = clips.find((x) => x.id === id);
-      if (!c || !active.has(id) || s.key !== keyOf(c) || isAfx(c.afx) !== !!s.chain) {
+      if (!c || !active.has(id) || s.key !== keyOf(c) || hasAfx(c) !== !!s.chain) {
         try {
           s.src.stop();
         } catch {
@@ -726,7 +726,7 @@ export class PreviewEngine {
         this.sounds.delete(id);
       } else {
         s.gain.gain.value = volumeAtTime(c, t);
-        if (s.chain && c.afx) s.chain.set(c.afx);
+        if (s.chain) s.chain.set(afxAtTime(c, t));
       }
     }
     const actx = this.actx;
@@ -749,10 +749,10 @@ export class PreviewEngine {
         src.connect(gain);
         let chain: AfxChain | undefined;
         let tap: GainNode | undefined;
-        if (isAfx(now.afx)) {
+        if (hasAfx(now)) {
           tap = actx.createGain();
           gain.connect(tap);
-          chain = connectAfx(actx, tap, this.out(), now.afx);
+          chain = connectAfx(actx, tap, this.out(), afxAtTime(now, this.tl));
         } else gain.connect(this.out());
         const offset = this.tl - now.at;
         if (offset < buf.duration) src.start(0, offset);
@@ -762,6 +762,125 @@ export class PreviewEngine {
     for (const i of activeAt(clips, t)) startFor(clips[i]!);
     // sounds that start soon are rendered ahead of time
     for (const c of clips) if (c.at > t && c.at - t < 6) void (this.bakeable(c) && !neverLoud(c) && bakedAudio(this.deps.getBlob(c.mediaId)!, c));
+  }
+
+  // ---------- audition: sound only, looped, while a sound slider is held ----------
+
+  private aud: { stop: () => void } | null = null;
+
+  /** True while the audition plays. */
+  get auditioning(): boolean {
+    return !!this.aud;
+  }
+
+  /**
+   * Plays the sound of the given strips on its own (no picture, the timeline stays where it is) and loops it: strips one after another with the gaps left
+   * out, strips that overlap together. Volume and effects are read from the strips all the time, so sliders move what is heard.
+   */
+  audition(ids: string[]): void {
+    this.stopAudition();
+    this.pause();
+    this.wakeAudio();
+    const project = this.deps.getProject();
+    const picked = ids
+      .map((id) => project.clips.find((c) => c.id === id))
+      .filter((c): c is Clip => !!c && this.bakeable(c))
+      .sort((a, b) => a.at - b.at);
+    if (!picked.length) return;
+    let alive = true;
+    let timer = 0;
+    const live: { src: AudioBufferSourceNode; gain: GainNode; tap: GainNode; chain: AfxChain; id: string; start: number }[] = [];
+    const stop = () => {
+      alive = false;
+      clearInterval(timer);
+      for (const n of live) {
+        try {
+          n.src.stop();
+        } catch {
+          /* already stopped */
+        }
+        n.src.disconnect();
+        n.gain.disconnect();
+        n.tap.disconnect();
+      }
+      live.length = 0;
+      if (this.aud?.stop === stop) this.aud = null;
+    };
+    this.aud = { stop };
+    void Promise.all(picked.map((c) => bakedAudio(this.deps.getBlob(c.mediaId)!, c))).then((bufs) => {
+      const actx = this.actx;
+      if (!alive || !actx) return;
+      // groups of strips that touch or overlap play together; groups follow each other
+      type Part = { c: Clip; buf: AudioBuffer; off: number };
+      const groups: { parts: Part[]; len: number }[] = [];
+      let end = -Infinity;
+      picked.forEach((c, i) => {
+        const buf = bufs[i];
+        if (!buf) return;
+        const dur = Math.min(buf.duration, clipEnd(c) - c.at);
+        if (c.at >= end - 1e-6 || !groups.length) {
+          groups.push({ parts: [], len: 0 });
+          end = c.at;
+        }
+        const g = groups[groups.length - 1]!;
+        const from = g.parts.length ? g.parts[0]!.c.at : c.at;
+        g.parts.push({ c, buf, off: c.at - from });
+        g.len = Math.max(g.len, c.at - from + dur);
+        end = Math.max(end, c.at + dur);
+      });
+      const total = groups.reduce((a, g) => a + g.len, 0);
+      if (total <= 0) return stop();
+      const schedule = (T: number) => {
+        let base = T;
+        for (const g of groups) {
+          for (const { c, buf, off } of g.parts) {
+            const src = actx.createBufferSource();
+            const gain = actx.createGain();
+            const tap = actx.createGain();
+            src.buffer = buf;
+            gain.gain.value = volumeAtTime(c, c.at);
+            src.connect(gain);
+            gain.connect(tap);
+            const chain = connectAfx(actx, tap, this.out(), afxAtTime(c, c.at));
+            const start = base + off;
+            src.start(start);
+            src.stop(start + buf.duration + 0.05);
+            live.push({ src, gain, tap, chain, id: c.id, start });
+          }
+          base += g.len;
+        }
+      };
+      let next = actx.currentTime + 0.05;
+      schedule(next);
+      next += total;
+      timer = window.setInterval(() => {
+        const now = actx.currentTime;
+        const clips = this.deps.getProject().clips;
+        for (let i = live.length - 1; i >= 0; i--) {
+          const n = live[i]!;
+          if (now > n.start + n.src.buffer!.duration + 0.2) {
+            n.src.disconnect();
+            n.gain.disconnect();
+            n.tap.disconnect();
+            live.splice(i, 1);
+            continue;
+          }
+          const c = clips.find((x) => x.id === n.id);
+          if (!c || now < n.start - 0.05) continue;
+          const tl = c.at + Math.max(0, now - n.start);
+          n.gain.gain.value = volumeAtTime(c, tl);
+          n.chain.set(afxAtTime(c, tl));
+        }
+        if (now > next - 0.15) {
+          schedule(next);
+          next += total;
+        }
+      }, 25);
+    });
+  }
+
+  stopAudition(): void {
+    this.aud?.stop();
   }
 
   // ---------- transport ----------
