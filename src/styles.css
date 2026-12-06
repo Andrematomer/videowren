@@ -3892,20 +3892,28 @@ button.tl-time.tap {
   flex-wrap: nowrap;
 }
 
-/* every button of the middle bar is the same size (eight in each set) */
+/* the middle bar: one fixed set of eight round buttons (play a little larger) */
 .tl-bar .play,
 .tl-bar .tl-btn {
-  flex: 1 1 0;
+  flex: 0 1 40px;
   min-width: 0;
-  max-width: 54px;
+  max-width: none;
   width: auto;
-  height: 40px;
-  border-radius: 20px;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+}
+.tl-bar .play {
+  flex-basis: 50px;
 }
 .tl-bar .play svg,
 .tl-bar .tl-btn svg {
   width: 22px;
   height: 22px;
+}
+.tl-bar .play svg {
+  width: 26px;
+  height: 26px;
 }
 
 /* ---- preview beside the timeline: preview | middle bar as a column | timeline, the tabs along the bottom of the timeline ---- */
@@ -3939,14 +3947,32 @@ button.tl-time.tap {
 }
 .app.side .tl-bar > .tl-btn,
 .app.side .tl-bar > .play {
-  flex: 1 1 0;
+  flex: 0 1 40px;
   width: 40px;
+  height: 40px;
   min-width: 0;
-  max-width: none;
-  height: auto;
   min-height: 0;
-  max-height: 42px;
-  border-radius: 20px;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+  border-radius: 50%;
+}
+.app.side .tl-bar > .play {
+  flex-basis: 48px;
+  width: 48px;
+  height: 48px;
+}
+@media (max-height: 430px) {
+  .app.side .tl-bar > .tl-btn {
+    flex-basis: 34px;
+    width: 34px;
+    height: 34px;
+  }
+  .app.side .tl-bar > .play {
+    flex-basis: 42px;
+    width: 42px;
+    height: 42px;
+  }
 }
 .app.side .tl-bar .rec-note {
   display: none;
@@ -4089,6 +4115,15 @@ button.tl-time.tap {
 .app.exporting .drawer {
   pointer-events: none;
 }
+/* the pane divider stays usable: the ruler (portrait) and the middle bar */
+.app.exporting .tl-wrap .tl-ruler {
+  pointer-events: auto;
+}
+.export-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .app.side .export-note {
   flex-direction: column;
   align-items: stretch;
@@ -4145,4 +4180,23 @@ button.tl-time.tap {
   background: rgba(0, 0, 0, 0.6);
   white-space: nowrap;
   overflow: hidden;
+}
+
+/* Canvas tab: exact size */
+.size-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.size-in {
+  width: 6.5em;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.18));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
 }

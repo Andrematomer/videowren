@@ -141,7 +141,6 @@ export function Timeline() {
   const canRedo = useStore((s) => s.canRedo);
   const hasSel = selected >= 0 && !!clips[selected];
   // cheap (a pass over the strips), so it is worked out whenever they change: Simplify is greyed out when there is nothing left to tighten
-  const tight = useMemo(() => optimizeLanes(clips).moved === 0, [clips]);
   const [pps, setPps] = useState(36); // pixels per second
   const [move, setMove] = useState<Move | null>(null);
   const [trim, setTrim] = useState<Trim | null>(null);
@@ -1317,17 +1316,6 @@ export function Timeline() {
   const barDrag = useRef<{ side: boolean; x0: number; id: number; y0: number; h0: number; lo: number; hi: number; thr: number; armed: boolean; drag: boolean; cur: number; el: HTMLElement } | null>(null);
   const barSwallow = useRef(false);
   const [sizing, setSizing] = useState(false);
-  // after a carry ends the panes snap back at once: nothing slides for a moment
-  const [dropped, setDropped] = useState(false);
-  const wasCarry = useRef(false);
-  useEffect(() => {
-    if (carrying) return void (wasCarry.current = true);
-    if (!wasCarry.current) return;
-    wasCarry.current = false;
-    setDropped(true);
-    const id = window.setTimeout(() => setDropped(false), 450);
-    return () => clearTimeout(id);
-  }, [carrying]);
   const setTlH = (h: number) => window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: h }));
   const saveTlH = () => {
     try {
@@ -1510,28 +1498,8 @@ export function Timeline() {
     </button>
   );
 
-  const muteBtn = (
-    <button
-      class="tl-btn"
-      aria-pressed={muted}
-      aria-label={muted ? 'Sound on' : 'Mute'}
-      onClick={() => {
-        const m = !getState().muted;
-        set({ muted: m });
-        engine.setMuted(m);
-        say(m ? 'Muted' : 'Sound on');
-      }}
-    >
-      {muted ? <VolumeOff /> : <VolumeOn />}
-    </button>
-  );
-  const pasteBtn = (
-    <button class="tl-btn" onClick={() => (engine.pause(), hasCopied() ? pasteCopied() : (say('Paste'), void pasteClipboard('time', true)))} aria-label="Paste">
-      <PasteIcon />
-    </button>
-  );
   const fitBtn = (
-    <button class="tl-btn" disabled={!!selClip && !!media[selClip.mediaId]?.adjust} aria-label="Fit or fill" onClick={() => (engine.pause(), fitFill())}>
+    <button class="tl-btn" disabled={!selClip || !hasSel || multi.length > 0 || !!media[selClip.mediaId]?.adjust} aria-label="Fit or fill" onClick={() => (engine.pause(), fitFill())}>
       <Maximize />
     </button>
   );
@@ -1551,7 +1519,7 @@ export function Timeline() {
   for (let t = 0; padL + t * pps + 40 <= width; t += step) ticks.push(t);
 
   return (
-    <div class={`tl ${move ? 'dragging' : ''} ${carrying || sizing || dropped ? 'still' : ''} ${carrying === 'strip' && !frozen ? 'settling' : ''}`}>
+    <div class={`tl ${move ? 'dragging' : ''} ${sizing ? 'still' : ''}`}>
       <div class="tl-bar" {...barProps} onClickCapture={(e) => barSwallow.current && (e.preventDefault(), e.stopPropagation())}>
         {exporting ? (
           <ExportNote />
@@ -1563,44 +1531,12 @@ export function Timeline() {
           </>
         ) : (
           <>
-            {mode === 'none' ? (
-              <>
-                {playBtn}
-                {micBtn}
-                {muteBtn}
-                {splitBtn}
-                <button class="tl-btn" disabled={tight} onClick={() => (say('Simplify timeline'), optimizeWithFeedback())} aria-label="Simplify timeline">
-                  <Simplify />
-                </button>
-                {pasteBtn}
-              </>
-            ) : mode === 'select' ? (
-              <>
-                {prevBtn}
-                {keyBtn}
-                {nextBtn}
-                {splitBtn}
-                <button class="tl-btn" onClick={() => (engine.pause(), copyClips())} aria-label="Copy">
-                  <Copy />
-                </button>
-                <button class="tl-btn" onClick={() => (engine.pause(), deleteClip(selected))} aria-label="Delete">
-                  <Trash />
-                </button>
-              </>
-            ) : (
-              <>
-                {prevBtn}
-                {keyBtn}
-                {nextBtn}
-                {fitBtn}
-                <button class="tl-btn" disabled={!!selClip && media[selClip.mediaId]?.text !== undefined} aria-label="Reset crop" onClick={() => (engine.pause(), resetTransform(selected), say('Reset'))}>
-                  <RotateL />
-                </button>
-                <button class="tl-btn" disabled={!!selClip && !!media[selClip.mediaId]?.adjust} aria-label="Replace" onClick={() => (say('Replace'), set({ drawer: getState().drawer === 'replace' ? null : 'replace', tool: 'replace' }))}>
-                  <ReplaceIcon />
-                </button>
-              </>
-            )}
+            {playBtn}
+            {prevBtn}
+            {keyBtn}
+            {nextBtn}
+            {fitBtn}
+            {splitBtn}
             <button class="tl-btn" disabled={!canUndo} onClick={undo} aria-label="Undo">
               <Undo />
             </button>

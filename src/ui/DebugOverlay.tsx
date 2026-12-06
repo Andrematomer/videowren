@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { getState, onChange } from '../store.ts';
 
 /**
- * Debug view (Settings): draws every finger, pen and mouse pointer on the screen and logs what the page receives,
+ * Debug view (Preferences): draws every finger, pen and mouse pointer on the screen and logs what the page receives,
  * so a screen recording shows exactly what happened. Not pretty on purpose.
  */
 interface Pt {

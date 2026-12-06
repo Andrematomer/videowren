@@ -257,6 +257,8 @@ export function nearestAspect(w: number, h: number): AspectChoice {
 
 /** Output size in pixels for a project. */
 export function outputSize(p: Project): { w: number; h: number } {
+  const c = p.settings.custom;
+  if (c) return { w: even(c.w), h: even(c.h) };
   const aspect = ASPECT_VALUE[p.settings.aspect] ?? 9 / 16;
   const short = p.settings.resolution;
   return aspect <= 1 ? { w: even(short), h: even(short / aspect) } : { w: even(short * aspect), h: even(short) };

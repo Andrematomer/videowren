@@ -3,6 +3,7 @@ import { engine } from '../engine.ts';
 import { endFine as hudEndFine, hide, hold, release as releaseHud, say, startFine } from '../hud.ts';
 import { type Rect, baseScale, clampView, fitSegment, shownBox, tapCell, clampZoom, dragView, fitZoom, normAngle, outputSize, pinchView, snapEightCropped, snapView, snapViewCropped, type Pt } from '../geometry.ts';
 import { resolveClip } from '../keys.ts';
+import { setExportCanvas } from '../exportRun.ts';
 import { DOUBLE_MS, editText, clipAt, selectionHere, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
 /** A touch point inside an element, in the element's own pixels (`r` is its bounding box). */
 const localPoint = (r: DOMRect, cx: number, cy: number): { x: number; y: number } => ({ x: cx - r.left, y: cy - r.top });
@@ -43,6 +44,7 @@ export function Preview() {
 
   const clip = useStore((s) => clipAt(s, s.selected));
   const here = useStore(selectionHere);
+  const exporting = useStore((s) => s.exporting);
   const media = clip && project.media[clip.mediaId];
 
   // the preview always has the shape of the exported video, so the picture can be placed on it directly
@@ -118,6 +120,7 @@ export function Preview() {
     <div class="stage" ref={wrap} onClick={(e) => e.target === e.currentTarget && deselect()}>
       <div class="frame" style={{ width: `${box.w}px`, height: `${box.h}px` }}>
         <canvas ref={canvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} />
+        {exporting && <canvas class="export-frame" ref={setExportCanvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} />}
         {box.w > 0 && <Gestures boxW={box.w} boxH={box.h} />}
         {box.w > 0 && clip && media && here && <TransformBox boxW={box.w} boxH={box.h} />}
         {box.w > 0 && clip && media && here && media.text !== undefined && <TextEditor boxW={box.w} boxH={box.h} />}

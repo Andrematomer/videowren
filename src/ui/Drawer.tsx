@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { NO_AFX, isAfx } from '../audiofx.ts';
 import { NO_FX, NO_GRADE, isFx } from '../layers.ts';
-import { clipAt, editText, getState, selectionHere, set, setSolidColor, setSpeed, targets, toggleValue, updateClip, useStore, type Tool } from '../store.ts';
+import { clipAt, editText, getState, set, setSolidColor, setSpeed, targets, toggleValue, updateClip, useStore, type Tool } from '../store.ts';
 import { TEXT_FONTS, autoOutline } from '../text.ts';
 import { MAX_SPEED, MIN_SPEED, clipDuration, fmtTime } from '../timeline.ts';
 import type { Afx, Fx, Grade, MediaInfo } from '../types.ts';
@@ -64,10 +64,9 @@ export function TabBar() {
   const micOn = useStore((s) => s.micOn);
   const carrying = useStore((s) => s.carrying);
   // with several strips picked, only the tabs every one of them has are shown
-  const here = useStore(selectionHere);
   const handles = useStore((s) => s.handles);
-  // the clip's own tabs belong to edit mode; in select mode (or when the picked strip is not under the yellow line) the tools of the project are offered
-  const picked = !here || !handles ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
+  // the clip's own tabs belong to edit mode; in select mode the tools of the project are offered
+  const picked = !handles ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
   const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !(k === 'font' && picked.length > 1) && k !== 'replace');
   const sig = picked.length === 0 ? 'project' : tabs.join() || 'none';
   const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig);
@@ -93,8 +92,8 @@ export function TabBar() {
     // nothing selected: the tools of the whole project (they rise over the timeline like any other tool)
     const items: { name: 'import' | 'help' | 'canvas' | 'settings' | 'export'; label: string; icon: preact.JSX.Element }[] = [
       { name: 'import', label: 'Add', icon: <SquarePlus /> },
-      { name: 'canvas', label: 'Canvas', icon: <i class={`canvas-ico ${aspect === '1:1' ? 'sq' : aspect === '16:9' || aspect === '5:4' ? 'wide' : ''}`} aria-hidden="true" /> },
-      { name: 'settings', label: 'Settings', icon: <Gear /> },
+      { name: 'canvas', label: 'Project', icon: <i class={`canvas-ico ${aspect === '1:1' ? 'sq' : aspect === '16:9' || aspect === '5:4' ? 'wide' : ''}`} aria-hidden="true" /> },
+      { name: 'settings', label: 'Preferences', icon: <Gear /> },
       { name: 'help', label: 'Help', icon: <Help /> },
       { name: 'export', label: 'Export', icon: <Download /> },
     ];
@@ -161,9 +160,7 @@ export function Drawer() {
   const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
   const playhead = useStore((s) => s.playhead);
   const fps = useStore((s) => s.project.settings.fps);
-  const placed = useStore(selectionHere);
-  const editing = useStore((s) => s.handles);
-  const here = placed && editing;
+  const here = useStore((s) => s.handles);
   const picks = useStore((s) => s.multi.length);
   const close = () => set({ drawer: null });
   // the outline slider follows the finger at once; the picture catches up and may lag behind, but the thumb never replays old positions

@@ -103,7 +103,6 @@ export function App() {
   const [aimAt, setAimAt] = useState<{ x: number; y: number } | null>(null);
   const toast = useStore((s) => s.toast);
   const [hAnim, setHAnim] = useState(false);
-  const [dropped, setDropped] = useState(false);
   const [tlH, setTlH] = useState(() => {
     try {
       return Number(localStorage.getItem('pocket-cut-nla:tl-height')) || 200;
@@ -305,13 +304,11 @@ export function App() {
         const tabs = (document.querySelector('.tabbar') as HTMLElement | null)?.offsetHeight ?? 0;
         // the room the preview and the timeline share once the bars are gone
         const room = stage.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) + cur + bars + tabs;
-        window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: Math.round((room * 4) / 5), anim: false } })); // at once: a slide would make the lane under the finger drift
+        window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: Math.round((room * 4) / 5), anim: true } })); // the panes slide (the timeline is animated, not redrawn)
       }
     } else if (wasCarrying.current) {
       wasCarrying.current = false;
-      window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: userTlH(), anim: false } }));
-      setDropped(true);
-      window.setTimeout(() => setDropped(false), 450);
+      window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: userTlH(), anim: true } }));
     }
   }, [carrying]);
 
@@ -368,6 +365,42 @@ export function App() {
     };
     window.addEventListener('touchstart', touch, true);
     window.addEventListener('touchmove', touch, true);
+    // a finger that lands on a button of the middle bar while other fingers are down (a pinch or a three-finger gesture) must not press it: Undo was hit by a stray third finger
+    const down = new Set<number>();
+    let multiAt = -1e9;
+    // iOS answers a three-finger touch with a tap of its own on the Undo button: an UP and a click that no finger went down for
+    // (the debug view shows it: pointer id far below zero, no DOWN before it). A click on the bars needs a pointerdown on that same button just before.
+    let lastDown: { el: EventTarget | null; at: number } = { el: null, at: -1e9 };
+    let lastKey = -1e9;
+    const kd = () => (lastKey = performance.now());
+    window.addEventListener('keydown', kd, true);
+    const pd = (e: PointerEvent) => {
+      lastDown = { el: e.target, at: performance.now() };
+      if (e.pointerType !== 'touch') return;
+      down.add(e.pointerId);
+      if (down.size >= 2) multiAt = performance.now();
+    };
+    const pu = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      if (down.size >= 2) multiAt = performance.now();
+      down.delete(e.pointerId);
+    };
+    const click = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      const inBar = !!t?.closest?.('.tl-bar, .tabbar');
+      if (!inBar) return;
+      const now = performance.now();
+      const pressed = lastDown.el instanceof Node && t!.contains(lastDown.el) && now - lastDown.at < 3000;
+      const typed = now - lastKey < 1500;
+      const unpressed = !pressed && !typed;
+      if (now - multiAt > 600 && !unpressed) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    window.addEventListener('pointerdown', pd, true);
+    window.addEventListener('pointerup', pu, true);
+    window.addEventListener('pointercancel', pu, true);
+    window.addEventListener('click', click, true);
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key) && performance.now() - threeAt < 1500) return void e.preventDefault();
       const t = e.target as HTMLElement | null;
@@ -409,6 +442,11 @@ export function App() {
     window.addEventListener('keydown', key);
     return () => {
       window.removeEventListener('keydown', key);
+      window.removeEventListener('pointerdown', pd, true);
+      window.removeEventListener('pointerup', pu, true);
+      window.removeEventListener('pointercancel', pu, true);
+      window.removeEventListener('click', click, true);
+      window.removeEventListener('keydown', kd, true);
       window.removeEventListener('touchstart', touch, true);
       window.removeEventListener('touchmove', touch, true);
     };
@@ -429,7 +467,7 @@ export function App() {
   }, []);
 
   return (
-    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${dropped ? 'dropped' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${tabsOver ? 'tabs-over' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
+    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${tabsOver ? 'tabs-over' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
       <FilePicker />
       {debug && <DebugOverlay />}
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}

@@ -58,7 +58,11 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
 
   const run = () => {
     setNote('');
-    void startExport();
+    void startExport().then((r) => {
+      if (r !== 'same') return;
+      const o = takeOutcome();
+      if (o) setPhase(o);
+    });
   };
 
   const close = onClose;
@@ -112,18 +116,10 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
           </section>
 
           <section>
-            <h3>Resolution</h3>
-            <Chips<ExportSettings['resolution']>
-              label="Resolution"
-              value={s.resolution}
-              onPick={(v) => setN({ resolution: v })}
-              options={[
-                { label: '1080p', value: 1080 },
-                { label: '720p', value: 720 },
-                { label: '480p', value: 480 },
-                { label: '360p', value: 360 },
-              ]}
-            />
+            <h3>Size</h3>
+            <p class="hint num">
+              {size.w}×{size.h} (change it in the Canvas tab)
+            </p>
           </section>
 
           <section>

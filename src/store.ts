@@ -82,7 +82,11 @@ export interface AppPrefs {
   /** how long a picture shows by default, seconds */
   imageSeconds: number;
   /** long side of the small preview copy of a video, pixels (used from the next start of the app) */
+  /** preview above the timeline, beside it, or by the shape of the window */
+  layout: 'auto' | 'rows' | 'columns';
   previewLong: number;
+  /** frames per second of the small preview copies of videos (needs a restart) */
+  previewFps: number;
   /** long side of the picture the preview draws for a photo, pixels (used from the next start of the app) */
   photoLong: number;
   /** keep the screen on: always, only while exporting / making preview copies, or never */
@@ -103,12 +107,19 @@ export interface AppPrefs {
   timeShow: 'seconds' | 'frames' | 'both';
 }
 
-export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 5, previewLong: 240, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none', timeShow: 'seconds', debug: false };
+export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 2, layout: 'auto', previewLong: 240, previewFps: 30, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none', timeShow: 'seconds', debug: false };
 
 function loadAppPrefs(): AppPrefs {
   try {
     const raw = localStorage.getItem('pocket-cut-nla:app-settings');
-    if (raw) return { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<AppPrefs>) };
+    if (raw) {
+      const p = { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<AppPrefs>) };
+      p.imageSeconds = Math.min(10, Math.max(1, Math.round(p.imageSeconds) || DEFAULT_PREFS.imageSeconds));
+      if (![240, 360, 720].includes(p.photoLong)) p.photoLong = p.photoLong > 720 ? 720 : DEFAULT_PREFS.photoLong; // 1080 was dropped
+      if (![15, 30, 60].includes(p.previewFps)) p.previewFps = 30;
+      if (!['auto', 'rows', 'columns'].includes(p.layout)) p.layout = 'auto';
+      return p;
+    }
   } catch {
     /* defaults */
   }
@@ -151,7 +162,7 @@ let state: State = {
 };
 
 /** the preview sizes this run of the app uses: a change in Settings is picked up at the next start (changing them live would blank the timeline) */
-const bootPrefs = { previewLong: state.prefs.previewLong, photoLong: state.prefs.photoLong };
+const bootPrefs = { previewLong: state.prefs.previewLong, previewFps: state.prefs.previewFps, photoLong: state.prefs.photoLong };
 setPhotoPreviewPx(bootPrefs.photoLong);
 
 const subs = new Set<() => void>();
@@ -366,9 +377,6 @@ export function setViews(entries: [number, View][]): void {
 
 export function setSpeed(index: number, speed: number): void {
   updateClip(index, { speed: Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.round(speed * 100) / 100)) });
-  // a faster strip gets shorter and its end can pass the yellow line, which would close the Speed tab (the strip is no longer under the line): the line goes to the first frame
-  const c = state.project.clips[index];
-  if (c && index === state.selected && !(state.playhead >= c.at - 1e-6 && state.playhead < clipEnd(c))) set({ playhead: c.at });
 }
 
 /** Turns the clip a quarter turn clockwise about the middle of the canvas. */
@@ -835,7 +843,7 @@ function preparedFor(file: File, wantId?: string): Promise<Prepared> {
         thumb = r.thumb;
         registerMedia(id, file, thumb, { name: file.name });
       }
-      queueProxy(id, info, bootPrefs.previewLong);
+      queueProxy(id, info, bootPrefs.previewLong, bootPrefs.previewFps);
       return { id, info, thumb };
     })();
     prepared.set(file, p);
@@ -916,7 +924,7 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
       const fresh: Clip = { id: newId(), mediaId: id, start: 0, end: replaced && !audio ? Math.min(end, image && replaced.speed ? (replaced.end - replaced.start) / replaced.speed : replaced.end - replaced.start) : end, speed: 1, view: { ...IDENTITY_VIEW }, volume: 1, keepPitch: true, at, track };
       added.push(replaced ? carried(replaced, state.project.media[replaced.mediaId], info, fresh) : fresh);
       void saveMedia(id, { blob: file, name: file.name, thumb });
-      queueProxy(id, info, bootPrefs.previewLong);
+      queueProxy(id, info, bootPrefs.previewLong, bootPrefs.previewFps);
     } catch (e) {
       failed++;
       lastError = e instanceof UnsupportedMediaError ? e.message : `Could not open "${file.name}".`;
@@ -1018,10 +1026,10 @@ export async function restore(): Promise<void> {
       try {
         const bitmap = info?.kind === 'image' ? await decodeImage(m.blob) : null;
         // a copy made at another preview size (the setting was changed before this start) is made again
-        const fresh = !!m.proxy && (m.proxyLong ?? 240) === bootPrefs.previewLong;
+        const fresh = !!m.proxy && (m.proxyLong ?? 240) === bootPrefs.previewLong && (m.proxyFps ?? 30) === bootPrefs.previewFps;
         registerMedia(id, m.blob, m.thumb, { name: m.name, proxy: fresh ? m.proxy : null, bitmap, photo: info?.kind === 'image' });
         usable.add(id);
-        if (info && !fresh) queueProxy(id, info, bootPrefs.previewLong);
+        if (info && !fresh) queueProxy(id, info, bootPrefs.previewLong, bootPrefs.previewFps);
       } catch {
         /* a picture that no longer decodes is dropped below */
       }
@@ -1043,6 +1051,7 @@ export async function restore(): Promise<void> {
       const m = clips[0] && saved.project.media[clips[0].mediaId];
       settings.aspect = m ? nearestAspect(m.width, m.height) : '9:16';
     } else settings.aspect = saved.project.settings.aspect;
+    settings.custom = saved.project.settings.custom ?? null;
     clearHistory();
     hadClips = clips.length > 0;
     set({ project: { ...saved.project, clips, settings }, selected: -1, multi: [], ready: true });

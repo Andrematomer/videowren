@@ -15,6 +15,8 @@ export interface SavedMedia {
   proxy?: Blob | null;
   /** the long side the copy was made at */
   proxyLong?: number;
+  /** the frame rate the copy was made at */
+  proxyFps?: number;
 }
 
 function open(): Promise<IDBDatabase> {

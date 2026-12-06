@@ -129,9 +129,16 @@ function setup(): Gl | null {
 const MAX_SIDE = 3840;
 
 /** Runs the picture through the grading shader. Returns the shared graded canvas (use it at once), or null when WebGL is missing. */
-function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, hq: boolean, crop?: Clip['crop']): { img: CanvasImageSource; w: number; h: number } | null {
+function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, hq: boolean, crop?: Clip['crop'], again = true): { img: CanvasImageSource; w: number; h: number } | null {
   const s = setup();
   if (!s) return null;
+  // iOS takes the graphics context away when a heavy shader (every effect at once) runs too long, and never gives it back: everything drawn through it
+  // stays blank until the app restarts. A lost context is dropped here and a new one is made.
+  if (s.gl.isContextLost()) {
+    shared = undefined;
+    return again ? grade(src, w, h, g, fx, hq, crop, false) : null;
+  }
+  const n = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   const k = Math.min(1, MAX_SIDE / Math.max(w, h));
   const gw = Math.max(2, Math.round(w * k));
   const gh = Math.max(2, Math.round(h * k));
@@ -144,10 +151,10 @@ function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, h
     gl.viewport(0, 0, gw, gh);
     gl.bindTexture(gl.TEXTURE_2D, s.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src as TexImageSource);
-    gl.uniform4f(s.loc, g.brightness, g.contrast, g.saturation, g.warmth);
+    gl.uniform4f(s.loc, n(g.brightness), n(g.contrast), n(g.saturation), n(g.warmth));
     const blur = fx.sharpness < 0 ? -fx.sharpness * BLUR_AT_MIN : 0;
-    gl.uniform4f(s.e1, fx.vignette, blur, fx.deepfry, fx.sharpness > 0 ? fx.sharpness : 0);
-    gl.uniform4f(s.e2, fx.pixelate, fx.chroma, fx.emboss, g.hue ?? 0);
+    gl.uniform4f(s.e1, n(fx.vignette), n(blur), n(fx.deepfry), fx.sharpness > 0 ? n(fx.sharpness) : 0);
+    gl.uniform4f(s.e2, n(fx.pixelate), n(fx.chroma), n(fx.emboss), n(g.hue));
     // the vignette is measured on the part that stays after cropping, so a crop never cuts it away
     gl.uniform4f(s.cr, crop?.l ?? 0, crop?.t ?? 0, crop?.r ?? 0, crop?.b ?? 0);
     // the preview blurs with few samples to stay fast; the export uses 2x (light blur) to 4x (strong blur) as many
@@ -156,6 +163,10 @@ function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, h
     // the preview is drawn small, which smooths away the crunch of the deep fry: it gets coarser, noisier steps to look like the final picture
     gl.uniform1f(s.pv, hq ? 0 : 1);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (gl.isContextLost()) {
+      shared = undefined;
+      return again ? grade(src, w, h, g, fx, hq, crop, false) : null;
+    }
     return { img: s.canvas as CanvasImageSource, w: gw, h: gh };
   } catch {
     return null;

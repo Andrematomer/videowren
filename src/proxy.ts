@@ -10,7 +10,7 @@ import type { MediaInfo } from './types.ts';
  * small, easy-to-play copy (about 360 px, 30 fps, a key frame every second) that only the on-screen preview
  * uses. Export always reads the original file.
  */
-const queue: { id: string; info: MediaInfo; long: number }[] = [];
+const queue: { id: string; info: MediaInfo; long: number; fps: number }[] = [];
 /** bumped when the preview size changes: running work for the old size is dropped */
 let generation = 0;
 let order: () => string[] = () => [];
@@ -54,9 +54,9 @@ export const onProxyWork = (f: (working: boolean) => void): void => {
 export const wantsProxy = (info: MediaInfo, long = 360): boolean => info.kind !== 'image' && info.kind !== 'audio' && Math.max(info.width, info.height) > long * 1.4;
 
 /** `long` is the size (long side, pixels) of the copy; smaller copies play more smoothly on weak phones. */
-export function queueProxy(id: string, info: MediaInfo, long: number): void {
+export function queueProxy(id: string, info: MediaInfo, long: number, fps = 30): void {
   if (!wantsProxy(info, long) || queue.some((q) => q.id === id)) return;
-  queue.push({ id, info, long });
+  queue.push({ id, info, long, fps });
   progress(id, 0);
   void drain();
 }
@@ -85,10 +85,10 @@ async function drain(): Promise<void> {
         continue;
       }
       try {
-        const blob = await makeProxy(e.blob, job.info, job.long, () => !mediaEntry(job.id) || gen !== generation, (p) => progress(job.id, p));
+        const blob = await makeProxy(e.blob, job.info, job.long, job.fps, () => !mediaEntry(job.id) || gen !== generation, (p) => progress(job.id, p));
         if (!blob) console.info('preview copy skipped (no suitable encoder)');
         if (blob && gen === generation && setProxy(job.id, blob)) {
-          void saveMedia(job.id, { blob: e.blob, name: e.name, thumb: e.thumb, proxy: blob, proxyLong: job.long });
+          void saveMedia(job.id, { blob: e.blob, name: e.name, thumb: e.thumb, proxy: blob, proxyLong: job.long, proxyFps: job.fps });
           changed();
         }
       } catch (err) {
@@ -104,7 +104,7 @@ async function drain(): Promise<void> {
   }
 }
 
-async function makeProxy(source: Blob, info: MediaInfo, long: number, cancelled: () => boolean, report: (p: number) => void): Promise<Blob | null> {
+async function makeProxy(source: Blob, info: MediaInfo, long: number, fps: number, cancelled: () => boolean, report: (p: number) => void): Promise<Blob | null> {
   if (typeof VideoEncoder === 'undefined') return null;
   // H.264 plays everywhere; VP9 only as a fallback where there is no H.264 encoder (it plays in the browsers that offer it)
   const codec = await getFirstEncodableVideoCodec(['avc', 'vp9'], { width: 640, height: 360, frameRate: 30, quality: new Quality({ bitrate: 800_000 }) }).catch(() => null);
@@ -121,7 +121,7 @@ async function makeProxy(source: Blob, info: MediaInfo, long: number, cancelled:
       input,
       output,
       showWarnings: false,
-      video: { width: even(info.width * k), height: even(info.height * k), fit: 'fill', codec, quality: new Quality({ bitrate: 800_000 }), frameRate: 30, keyFrameInterval: 1 },
+      video: { width: even(info.width * k), height: even(info.height * k), fit: 'fill', codec, quality: new Quality({ bitrate: fps > 30 ? 1_200_000 : 800_000 }), frameRate: fps, keyFrameInterval: 1 },
       audio: info.hasAudio ? { codec: 'aac', quality: new Quality({ bitrate: 64_000 }) } : { discard: true },
     });
     if (!conv.isValid) return null;

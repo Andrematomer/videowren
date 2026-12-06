@@ -125,6 +125,8 @@ export interface ExportSettings {
   aspect: AspectChoice;
   /** length of the shorter output side in pixels */
   resolution: 360 | 480 | 720 | 1080;
+  /** an exact size in pixels instead of ratio + resolution; null = use those */
+  custom?: { w: number; h: number } | null;
   /** frames per second, 1 to 60 */
   fps: number;
   quality: 'small' | 'medium' | 'high';
@@ -150,6 +152,7 @@ export interface Project {
 export const DEFAULT_SETTINGS: ExportSettings = {
   aspect: '9:16',
   resolution: 1080,
+  custom: null,
   fps: 30,
   quality: 'medium',
   bitrateMbps: null,

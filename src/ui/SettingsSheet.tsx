@@ -11,15 +11,12 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const [confirm, setConfirm] = useState(false);
 
   return (
-    <Sheet title="Settings" onClose={onClose}>
+    <Sheet title="Preferences" onClose={onClose}>
       <section>
         <h3>New pictures stay for</h3>
-        <div class="chips" role="group" aria-label="Default picture duration">
-          {[2, 3, 5, 7, 10].map((n) => (
-            <button key={n} class={`chip num ${prefs.imageSeconds === n ? 'on' : ''}`} aria-pressed={prefs.imageSeconds === n} onClick={() => setPrefs({ imageSeconds: n })}>
-              {n} s
-            </button>
-          ))}
+        <div class="rate-slider">
+          <div class="rate-now num">{prefs.imageSeconds} s</div>
+          <Slider label="Seconds a new picture stays" value={prefs.imageSeconds} min={1} max={10} step={1} fineStep={1} valueText={`${prefs.imageSeconds} seconds`} onChange={(v) => setPrefs({ imageSeconds: Math.min(10, Math.max(1, Math.round(v))) })} />
         </div>
       </section>
 
@@ -33,9 +30,19 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         </div>
       </Plain>
 
+      <Plain title="Video preview frame rate (needs a restart)">
+        <div class="chips" role="group" aria-label="Video preview frame rate">
+          {[15, 30, 60].map((n) => (
+            <button key={n} class={`chip num ${prefs.previewFps === n ? 'on' : ''}`} aria-pressed={prefs.previewFps === n} onClick={() => setPrefs({ previewFps: n })}>
+              {n} fps
+            </button>
+          ))}
+        </div>
+      </Plain>
+
       <Plain title="Photo preview quality (needs a restart)">
         <div class="chips" role="group" aria-label="Photo preview size">
-          {[360, 720, 1080].map((n) => (
+          {[240, 360, 720].map((n) => (
             <button key={n} class={`chip num ${prefs.photoLong === n ? 'on' : ''}`} aria-pressed={prefs.photoLong === n} onClick={() => setPrefs({ photoLong: n })}>
               {n}p
             </button>
@@ -133,7 +140,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           disabled={JSON.stringify(prefs) === JSON.stringify(DEFAULT_PREFS)}
           onClick={() => {
             setPrefs({ ...DEFAULT_PREFS });
-            toast('Settings are back to their defaults.');
+            toast('Preferences are back to their defaults.');
           }}
         >
           Reset settings

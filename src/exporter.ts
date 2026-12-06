@@ -222,6 +222,8 @@ export async function exportProject(
   getBlob: (mediaId: string) => Blob | undefined,
   onProgress: (p: ExportProgress) => void,
   signal: AbortSignal,
+  /** called now and then with the picture just rendered and its time on the timeline (the editor shows it) */
+  onFrame?: (canvas: HTMLCanvasElement, t: number) => void,
 ): Promise<ExportResult> {
   if (typeof VideoEncoder === 'undefined') {
     throw new FriendlyError("This browser can't save videos. Please update it, or use a recent Chrome, Edge or Safari.");
@@ -358,6 +360,7 @@ export async function exportProject(
           if (now - lastReport > 150) {
             lastReport = now;
             onProgress({ part: pi + 1, parts: parts.length, frame: framesDone, frames: totalFrames });
+            onFrame?.(canvas, t);
             await new Promise((r) => setTimeout(r, 0)); // let the screen update
           }
         }
