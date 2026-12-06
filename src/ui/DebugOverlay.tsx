@@ -49,8 +49,8 @@ export function DebugOverlay() {
     const T0 = performance.now();
     const now = () => ((performance.now() - T0) / 1000).toFixed(3);
     const say = (s: string) => {
-      lines.push(`${now()} ${s}`);
-      if (lines.length > 16) lines.shift();
+      lines.push(`${(+now()).toFixed(2)} ${s}`);
+      if (lines.length > 12) lines.shift();
       dirty = true;
     };
     const fit = () => {
@@ -83,14 +83,14 @@ export function DebugOverlay() {
         p.moves = 0;
         p.trail = [[p.x, p.y]];
         p.target = nameOf(e.target);
-        say(`${what} ${e.pointerType}#${e.pointerId} (${Math.round(p.x)},${Math.round(p.y)}) on ${p.target} btn${e.buttons} p${e.pressure.toFixed(2)}`);
+        say(`DOWN ${e.pointerType[0]}${e.pointerId % 100} ${Math.round(p.x)},${Math.round(p.y)} ${p.target}`);
       } else if (what === 'move') {
         p.moves++;
       } else {
         p.down = false;
         p.endedAt = performance.now();
         const dist = Math.round(Math.hypot(p.x - p.x0, p.y - p.y0));
-        say(`${what} ${e.pointerType}#${e.pointerId} (${Math.round(p.x)},${Math.round(p.y)}) held ${Math.round(performance.now() - p.t0)}ms moved ${dist}px/${p.moves} moves`);
+        say(`${what.toUpperCase()} ${e.pointerType[0]}${e.pointerId % 100} ${Math.round(performance.now() - p.t0)}ms ${dist}px`);
       }
       dirty = true;
     };
@@ -105,18 +105,18 @@ export function DebugOverlay() {
       on<PointerEvent>('pointercancel', (e) => ptr(e, 'CANCEL')),
       on<TouchEvent>('touchstart', (e) => {
         touches = e.touches.length;
-        say(`touchstart touches=${e.touches.length}`);
+        say(`TS${e.touches.length}`);
       }),
       on<TouchEvent>('touchend', (e) => {
         touches = e.touches.length;
-        say(`touchend touches=${e.touches.length}`);
+        say(`TE${e.touches.length}`);
       }),
       on<TouchEvent>('touchcancel', (e) => {
         touches = e.touches.length;
-        say(`TOUCHCANCEL touches=${e.touches.length}`);
+        say(`TCANCEL${e.touches.length}`);
       }),
-      on<MouseEvent>('click', (e) => say(`click on ${nameOf(e.target)}`)),
-      on<MouseEvent>('contextmenu', (e) => say(`contextmenu on ${nameOf(e.target)}`)),
+      on<MouseEvent>('click', (e) => say(`click ${nameOf(e.target)}`)),
+      on<MouseEvent>('contextmenu', (e) => say(`ctxmenu ${nameOf(e.target)}`)),
       on<KeyboardEvent>('keydown', (e) => say(`key ${e.ctrlKey ? 'Ctrl+' : ''}${e.metaKey ? 'Cmd+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.altKey ? 'Alt+' : ''}${e.key}${e.repeat ? ' (repeat)' : ''} in ${nameOf(e.target)}`)),
       on('beforeinput', (e) => say(`beforeinput ${(e as InputEvent).inputType}`)),
       on('focusin', (e) => say(`focus ${nameOf(e.target)}`)),
@@ -170,19 +170,20 @@ export function DebugOverlay() {
         if (p.down) n++;
       }
       g.globalAlpha = 1;
-      out.textContent = `t=${now()}s  pointers down=${n}  touches=${touches}  ${innerWidth}x${innerHeight}\n` + lines.join('\n');
+      // one line only: the newest event first, older ones after it (the line is cut on its right side)
+      out.textContent = `${n}p ${touches}t | ` + [...lines].reverse().join(' | ');
     };
     // what the app itself decides: selection and mode changes, and the transform box appearing and disappearing in the page
     const brief = () => {
       const g = getState();
-      return `sel=${g.selected} multi=${g.multi.length} gap=${g.gap ? g.gap.track : '-'} edit=${g.handles ? 1 : 0} box=${g.boxMode ? 1 : 0} drawer=${g.drawer ?? '-'} play=${g.playing ? 1 : 0}`;
+      return `sel${g.selected} m${g.multi.length} gap${g.gap ? g.gap.track : '-'} e${g.handles ? 1 : 0} bx${g.boxMode ? 1 : 0} dr${g.drawer ?? '-'} p${g.playing ? 1 : 0}`;
     };
     let last = brief();
     const offState = onChange(() => {
       const b = brief();
       if (b !== last) {
         last = b;
-        say('STATE ' + b);
+        say('S ' + b);
       }
     });
     let boxOn = !!document.querySelector('.tbox');
@@ -190,13 +191,13 @@ export function DebugOverlay() {
       const on = !!document.querySelector('.tbox');
       if (on !== boxOn) {
         boxOn = on;
-        say(on ? 'BOX shown' : 'BOX hidden');
+        say(on ? 'BOX+' : 'BOX-');
       }
     });
     mo.observe(document.body, { childList: true, subtree: true });
     raf = requestAnimationFrame(draw);
     say('debug view on');
-    say('STATE ' + last);
+    say('S ' + last);
     return () => {
       cancelAnimationFrame(raf);
       offState();

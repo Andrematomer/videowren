@@ -4136,13 +4136,13 @@ button.tl-time.tap {
 .debug-view pre {
   position: absolute;
   left: env(safe-area-inset-left, 0px);
+  right: env(safe-area-inset-right, 0px);
   top: env(safe-area-inset-top, 0px);
   margin: 0;
-  max-width: 100%;
-  padding: 3px 5px;
-  font: 10.5px/1.25 ui-monospace, Menlo, Consolas, monospace;
+  padding: 1px 4px;
+  font: 10px/14px ui-monospace, Menlo, Consolas, monospace;
   color: #fff;
-  background: rgba(0, 0, 0, 0.72);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  background: rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
 }
