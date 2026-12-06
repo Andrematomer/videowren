@@ -3727,7 +3727,7 @@ button.tl-time.tap {
   max-height: 140px;
   transition: max-height 0.28s ease, padding 0.28s ease, opacity 0.2s ease;
 }
-.app.carry .tl-bar,
+.app.carry:not(.carry-strip) .tl-bar,
 .app.carry .tabbar {
   max-height: 0;
   padding-top: 0;
@@ -3803,20 +3803,9 @@ button.tl-time.tap {
 .tl.still .strip-clip {
   transition: none !important;
 }
-.app.carry .tl-bar,
-.app.carry .tabbar,
-.app.dropped .tl-bar,
-.app.dropped .tabbar,
-.app.dropped .drawer {
+.app.carry .tabbar {
   transition: none;
   animation: none;
-}
-
-/* the few frames in which the panes are still changing size: the lanes would be drawn in places that are about to change */
-.tl.settling .tl-lane,
-.tl.settling .strip-clip:not(.lifted),
-.tl.settling .tl-ruler {
-  opacity: 0;
 }
 
 /* the Canvas tab shows the shape of the canvas: tall, square or wide */
@@ -4199,4 +4188,65 @@ button.tl-time.tap {
   color: inherit;
   font: inherit;
   text-align: center;
+}
+
+
+/* ---- carrying a strip: the middle bar grows into four places to let go of it ---- */
+.app.carry-strip .tl-bar {
+  max-height: 110px;
+}
+.drop-menu {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  height: 72px;
+}
+.drop-opt {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 20px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.drop-opt svg {
+  width: 26px;
+  height: 26px;
+}
+.drop-opt.on {
+  background: var(--accent);
+  color: #1a1305;
+  transform: scale(1.1);
+}
+.drop-opt.off {
+  opacity: 0.3;
+}
+.drop-opt.danger.on {
+  background: #e5484d;
+  color: #fff;
+}
+.app.side .drop-menu {
+  flex-direction: column;
+  height: auto;
+  width: 100%;
+  gap: 6px;
+}
+.app.side .drop-opt {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  align-self: center;
+}
+.app.side .drop-opt span {
+  display: none;
 }

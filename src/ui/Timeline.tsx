@@ -150,7 +150,7 @@ export function Timeline() {
   const slipTimer = useRef(0);
   const [viewW, setViewW] = useState(360);
   const scroller = useRef<HTMLDivElement>(null);
-  const st = useRef<{ id: number; i: number; x0: number; y0: number; x: number; y: number; at0: number; track0: number; scroll0: number; scrollTop0: number; timer: number; active: boolean; raf: number; grab?: number; edge?: 'top' | 'bottom' | null; edgeAt?: number; stage?: boolean; pvAt?: number } | null>(null);
+  const st = useRef<{ id: number; i: number; x0: number; y0: number; x: number; y: number; at0: number; track0: number; scroll0: number; scrollTop0: number; timer: number; active: boolean; raf: number; grab?: number; edge?: 'top' | 'bottom' | null; edgeAt?: number; stage?: boolean; pvAt?: number; opt?: string | null } | null>(null);
   const swallow = useRef(false);
 
   const prefRow = useStore((s) => s.prefs.rowScale);
@@ -883,6 +883,8 @@ export function Timeline() {
   };
   /** where the finger is while strips are carried up over the preview (they fly there as a card, outside the timeline) */
   const [fly, setFly] = useState<{ x: number; y: number } | null>(null);
+  /** the place in the middle bar the carried strip is over (replace, delete, duplicate, reset) */
+  const [dropOpt, setDropOpt] = useState<string | null>(null);
   const frame = () => {
     const s = st.current;
     const el = scroller.current;
@@ -926,7 +928,7 @@ export function Timeline() {
     }
     row = Math.max(0, Math.min(ln.length - 1, row));
     const track = ln[row]!;
-    const zone = row === 0 ? 'top' : row === ln.length - 1 ? 'bottom' : null;
+    const zone = above ? null : row === 0 ? 'top' : row === ln.length - 1 ? 'bottom' : null;
     const now = performance.now();
     if (zone !== s.edge) (s.edge = zone), (s.edgeAt = now);
     else if (zone && !frozenRef.current && now - (s.edgeAt ?? now) > 420) {
@@ -934,6 +936,21 @@ export function Timeline() {
       setExt((x) => (zone === 'top' ? { ...x, hi: x.hi + 1 } : { ...x, lo: x.lo + 1 }));
       // a new lane at the bottom comes into view by scrolling down to it
       if (zone === 'bottom') requestAnimationFrame(() => requestAnimationFrame(() => (el.scrollTop = el.scrollHeight)));
+    }
+    {
+      const hit = (document.elementFromPoint(s.x, s.y) as Element | null)?.closest?.('[data-drop]') as HTMLElement | null;
+      const key = hit && !hit.classList.contains('off') ? (hit.dataset.drop ?? null) : null;
+      if (key !== (s.opt ?? null)) {
+        s.opt = key;
+        setDropOpt(key);
+        if (key) {
+          try {
+            haptic(8);
+          } catch {
+            /* not supported */
+          }
+        }
+      }
     }
     moveTick.current(sn.guide);
     setMove({ index: s.i, at, track, top, guide: sn.guide });
@@ -963,8 +980,10 @@ export function Timeline() {
       swallow.current = true;
       setTimeout(() => (swallow.current = false), 400); // a hold that lifts without moving still gets a click: that is not a tap
       const onStage = !!s.stage;
+      const opt = commit ? (s.opt ?? null) : null;
       set({ carrying: false });
       setFly(null);
+      setDropOpt(null);
       if (onStage) {
         showDropPreview(null);
         if (commit) {
@@ -975,12 +994,20 @@ export function Timeline() {
         }
       }
       setMove((d) => {
-        if (commit && d && !onStage) {
+        if (commit && d && !onStage && !opt) {
           const c = live.current.clips[d.index];
           if (c && (d.at !== c.at || d.track !== c.track)) (getState().multi.includes(c.id) ? moveMulti : moveClipTo)(d.index, d.at, d.track);
         }
         return null;
       });
+      // let go over one of the four places in the middle bar: the strip stays where it was and that is done to it
+      if (opt) {
+        engine.pause();
+        if (opt === 'delete') deleteClip(s.i);
+        else if (opt === 'duplicate') duplicateClip(s.i);
+        else if (opt === 'reset') (resetTransform(s.i), say('Reset'));
+        else if (opt === 'replace') set({ drawer: 'replace', tool: 'replace' });
+      }
     }
   };
 
@@ -1008,7 +1035,7 @@ export function Timeline() {
     const clip = clips[i];
     if (!el || !clip) return;
     const target = forced?.target ?? (e.currentTarget as HTMLElement);
-    const s: NonNullable<typeof st.current> = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, at0: clip.at, track0: clip.track, scroll0: el.scrollLeft, scrollTop0: el.scrollTop, timer: 0, active: false, raf: 0 };
+    const s: NonNullable<typeof st.current> = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, at0: clip.at, track0: clip.track, scroll0: el.scrollLeft, scrollTop0: el.scrollTop, timer: 0, active: false, raf: 0, opt: null };
     st.current = s;
     s.timer = window.setTimeout(() => {
       s.active = true;
@@ -1523,6 +1550,25 @@ export function Timeline() {
       <div class="tl-bar" {...barProps} onClickCapture={(e) => barSwallow.current && (e.preventDefault(), e.stopPropagation())}>
         {exporting ? (
           <ExportNote />
+        ) : carrying === 'strip' ? (
+          <div class="drop-menu" aria-hidden="true">
+            {([
+              ['replace', 'Replace', <ReplaceIcon />, false],
+              ['delete', 'Delete', <Trash />, true],
+              ['duplicate', 'Duplicate', <Copy />, false],
+              ['reset', 'Reset', <RotateL />, false],
+            ] as [string, string, preact.JSX.Element, boolean][]).map(([key, label, icon, danger]) => {
+              const lead = clips[selected];
+              const lm = lead && media[lead.mediaId];
+              const off = (key === 'replace' || key === 'reset') && (multi.length > 1 || !lm || !!lm.adjust || (key === 'reset' && lm.text !== undefined));
+              return (
+                <div key={key} data-drop={key} class={`drop-opt ${danger ? 'danger' : ''} ${dropOpt === key ? 'on' : ''} ${off ? 'off' : ''}`}>
+                  {icon}
+                  <span>{label}</span>
+                </div>
+              );
+            })}
+          </div>
         ) : micOn ? (
           <>
             {playBtn}
@@ -1625,7 +1671,7 @@ export function Timeline() {
               const follows = !!move && !!lead && move.index !== i && multi.includes(c.id) && multi.includes(lead.id);
               const moving = move?.index === i || follows;
               const tr = trim?.index === i ? trim : null;
-              const at = follows ? Math.max(0, c.at + (move!.at - lead!.at)) : moving ? move!.at : (tr?.at ?? c.at);
+              const at = follows ? c.at + (move!.at - lead!.at) : moving ? move!.at : (tr?.at ?? c.at);
               const start = tr?.start ?? c.start;
               const end = tr?.end ?? c.end;
               const track = moving && !follows ? move!.track : c.track;

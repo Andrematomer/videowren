@@ -467,7 +467,7 @@ export function App() {
   }, []);
 
   return (
-    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${tabsOver ? 'tabs-over' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
+    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${carrying === 'strip' ? 'carry-strip' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${tabsOver ? 'tabs-over' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
       <FilePicker />
       {debug && <DebugOverlay />}
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}
