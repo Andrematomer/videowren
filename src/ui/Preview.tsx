@@ -17,6 +17,9 @@ import { TEXT_FONTS } from '../text.ts';
 let focusText: (() => void) | null = null;
 let blurText: (() => void) | null = null;
 let textFocused: (() => boolean) | null = null;
+/** lets the text field take the touch itself (see below), and tells where it is on screen */
+let armText: ((on: boolean) => void) | null = null;
+let textRect: (() => DOMRect | undefined) | null = null;
 /**
  * iOS opens the keyboard only for a focus() that runs inside the touch's own end (touchend or click), not inside pointerup:
  * a tap on a text sets this, and the touch's end does the focusing. Mouse and pen focus at once.
@@ -31,6 +34,26 @@ if (typeof window !== 'undefined') {
   };
   window.addEventListener('touchend', open, true);
   window.addEventListener('click', open, true);
+  // iOS opens the keyboard most reliably for a tap that lands on the field itself. The field is click-through, so for a finger that goes down on it
+  // the field takes the touch (the tap that follows is hit-tested then) and is click-through again a moment after the finger is up.
+  let disarm = 0;
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType !== 'touch' || !armText) return;
+      const r = textRect?.();
+      if (!r || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+      clearTimeout(disarm);
+      armText(true);
+    },
+    true,
+  );
+  const off = () => {
+    clearTimeout(disarm);
+    disarm = window.setTimeout(() => armText?.(false), 500);
+  };
+  window.addEventListener('pointerup', off, true);
+  window.addEventListener('pointercancel', off, true);
 }
 
 export function Preview() {
@@ -1202,9 +1225,13 @@ function TextEditor({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
       el.setSelectionRange(n, n);
     };
     blurText = () => ta.current?.blur();
+    armText = (on) => {
+      if (ta.current) ta.current.style.pointerEvents = on ? 'auto' : '';
+    };
+    textRect = () => ta.current?.getBoundingClientRect();
     textFocused = () => document.activeElement === ta.current;
     return () => {
-      focusText = blurText = null;
+      focusText = blurText = armText = textRect = null;
       textFocused = null;
     };
   }, []);
