@@ -74,6 +74,11 @@ export function DebugOverlay() {
         p.trail.push([p.x, p.y]);
         if (p.trail.length > 30) p.trail.shift();
       }
+      if (what === 'move' && !p.down) p.endedAt = 0; // hovering again
+      if (what === 'move' && p.down && e.pointerType !== 'touch' && e.buttons === 0) {
+        p.down = false;
+        p.endedAt = performance.now();
+      }
       if (what === 'down') {
         p.down = true;
         p.endedAt = 0;
@@ -93,6 +98,16 @@ export function DebugOverlay() {
         say(`${what.toUpperCase()} ${e.pointerType[0]}${e.pointerId % 100} ${Math.round(performance.now() - p.t0)}ms ${dist}px`);
       }
       dirty = true;
+    };
+    // a mouse or pen that leaves the window (or a window that loses focus) sends no more events: its marker would stay on the screen for good
+    const gone = (why: string) => {
+      const t = performance.now();
+      for (const p of pts.values()) {
+        if (p.type === 'touch' || (!p.down && p.endedAt)) continue;
+        p.down = false;
+        p.endedAt = t;
+      }
+      say(why);
     };
     const on = <E extends Event = Event>(n: string, f: (e: E) => void) => {
       window.addEventListener(n, f as EventListener, { capture: true, passive: true });
@@ -125,6 +140,8 @@ export function DebugOverlay() {
         say(`resize ${innerWidth}x${innerHeight}`);
       }),
       on('visibilitychange', () => say(`visibility ${document.visibilityState}`)),
+      on('blur', () => gone('window blur')),
+      on('pointerout', (e) => (e as PointerEvent).relatedTarget === null && (e as PointerEvent).pointerType !== 'touch' && gone('left the window')),
       on('gesturestart', () => say('gesturestart (iOS)')),
     ];
     const draw = () => {

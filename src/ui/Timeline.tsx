@@ -677,8 +677,9 @@ export function Timeline() {
       if (pm.axis === null) {
         if (Math.hypot(dx, dy) < 8) return;
         pm.axis = Math.abs(dy) > Math.abs(dx) * 1.2 ? 'y' : 'x';
-        // on a strip a sideways mouse drag belongs to the strip (slide, move); only the vertical drag is the zoom
-        if (pm.onStrip && pm.axis === 'x') return void (pm = null);
+        // on the picture of a strip that is open for editing a sideways drag slides the picture inside it; on any other strip it moves the
+        // timeline like a finger does (picking the strip up needs a hold)
+        if (pm.onStrip && pm.axis === 'x' && slipRef.current) return void (pm = null);
         if (pm.axis === 'y') {
           if (st.current && !st.current.active) (clearTimeout(st.current.timer), (st.current = null));
           if (slipRef.current && !slipRef.current.active) slipRef.current = null;

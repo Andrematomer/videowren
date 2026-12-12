@@ -176,12 +176,14 @@ button:disabled {
   place-items: center;
   padding: 4px 16px;
   overflow: hidden;
+  overflow: clip; /* clip, unlike hidden, can never be scrolled: iOS scrolls a hidden box to show the typing caret and left the canvas off screen (#25) */
 }
 .frame {
   position: relative;
   background: #000;
   border-radius: 4px;
   overflow: hidden;
+  overflow: clip;
   box-shadow: 0 0 0 1px var(--line);
 }
 .frame canvas {
@@ -702,6 +704,12 @@ input[type='range']::-moz-range-thumb {
   .app:not(.side) .tl-bar {
     justify-content: center;
     gap: 6px;
+    /* the bar is the divider: all of it, to both sides of the window, can be dragged. Only its buttons stay in the phone-width column */
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+    padding-left: max(16px, calc((100% - 700px) / 2 + 16px));
+    padding-right: max(12px, calc((100% - 700px) / 2 + 12px));
   }
   .editor:not(.focus) .drawer {
     max-width: 700px;
@@ -3992,6 +4000,23 @@ button.tl-time.tap {
   grid-column: 1 / -1;
   justify-self: stretch;
   width: auto;
+}
+/* the timeline column is too narrow for the tabs but the preview column is not: the tabs sit under the preview, the timeline gets the whole height */
+.app.side.tabs-left .stage {
+  grid-row: 1;
+}
+.app.side.tabs-left .tl-bar,
+.app.side.tabs-left .tl-wrap {
+  grid-row: 1 / span 2;
+}
+.app.side.tabs-left .tabbar {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: stretch;
+  width: auto;
+}
+.app.side.tabs-left .drawer {
+  bottom: 0;
 }
 .app.side .drawer {
   left: calc(var(--pv-w) + 52px);

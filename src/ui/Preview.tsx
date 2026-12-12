@@ -1247,6 +1247,27 @@ function TextEditor({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
     if (!editing) ta.current?.blur();
   }, [editing]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // the browser scrolls the boxes around a text field to show the caret (iOS does it even to a box with overflow hidden) and
+  // the canvas stayed off screen afterwards: whatever scrolled is put back while typing and when the keyboard closes
+  useEffect(() => {
+    const back = () => {
+      for (let n: HTMLElement | null = ta.current; n; n = n.parentElement) {
+        if (n.scrollLeft || n.scrollTop) (n.scrollLeft = 0), (n.scrollTop = 0);
+      }
+      if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+    };
+    const el = ta.current;
+    const stage = el?.closest('.stage, .frame');
+    document.addEventListener('scroll', back, true);
+    el?.addEventListener('blur', back);
+    window.visualViewport?.addEventListener('scroll', back);
+    return () => {
+      document.removeEventListener('scroll', back, true);
+      el?.removeEventListener('blur', back);
+      window.visualViewport?.removeEventListener('scroll', back);
+      void stage;
+    };
+  }, [!!clip && media?.text !== undefined]);
   if (!clip || !media || media.text === undefined) return null;
   const view = live ?? clip.view;
   const k = (media.textScale ?? 1) * baseScale(media.width, media.height, W, H) * view.zoom; // screen pixels per unit of the 120 px font
