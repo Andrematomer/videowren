@@ -1763,10 +1763,10 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
       {!quiet && handle('b', `side h ${editing ? 'editbar' : ''}`)}
       {!quiet && handle('l', `side v ${editing ? 'editbar' : ''}`)}
       {!quiet && handle('r', `side v ${editing ? 'editbar' : ''}`)}
-      {!quiet && handle('tl', editing ? 'corner crop tl' : 'corner')}
-      {!quiet && handle('tr', editing ? 'corner crop tr' : 'corner')}
-      {!quiet && handle('br', editing ? 'corner crop br' : 'corner')}
-      {!quiet && handle('bl', editing ? 'corner crop bl' : 'corner')}
+      {!quiet && handle('tl', editing ? 'corner crop c-tl' : 'corner')}
+      {!quiet && handle('tr', editing ? 'corner crop c-tr' : 'corner')}
+      {!quiet && handle('br', editing ? 'corner crop c-br' : 'corner')}
+      {!quiet && handle('bl', editing ? 'corner crop c-bl' : 'corner')}
       {!quiet && !editing && handle('rot', 'rotor')}
     </>
   );

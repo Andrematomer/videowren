@@ -132,7 +132,6 @@ export function Timeline() {
   const handles = useStore((s) => s.handles);
   const fps = useStore((s) => s.project.settings.fps);
   const timeShow = useStore((s) => s.prefs.timeShow);
-  const muted = useStore((s) => s.muted);
   const exporting = useStore((s) => s.exporting);
   const multi = useStore((s) => s.multi);
   const waves = useStore((s) => s.waves);
@@ -671,6 +670,8 @@ export function Timeline() {
       if (!pm || pm.id !== e.pointerId) return;
       if (e.buttons === 0) return void (pm = null);
       if (boxRef.current?.active) return void (pm = null);
+      // a strip that is picked up (or a picture being slid) owns the drag: moving it up or down must not zoom the timeline
+      if (st.current?.active || slipRef.current?.active) return void (pm = null);
       const dx = e.clientX - pm.x;
       const dy = e.clientY - pm.y;
       if (pm.axis === null) {

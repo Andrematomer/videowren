@@ -138,6 +138,9 @@ export interface ExportSettings {
   equalParts: boolean;
   /** canvas color behind all layers */
   background: string;
+  /** put the picture / the sound in the exported file (both off = nothing to export; picture off = an audio file) */
+  video?: boolean;
+  audio?: boolean;
 }
 
 export interface Project {

@@ -77,15 +77,14 @@ export function planParts(total: number, limit: number | null, equal: boolean, f
   return parts;
 }
 
-/** minutes:seconds:frame, the frame being the one inside that second (like a video editor's timecode) */
+/** minutes:seconds+frame like Blender: 1:11+1 is minute 1, second 11, the first frame of that second (frames count from 1) */
 export function fmtTimecode(s: number, fps: number): string {
   if (!isFinite(s) || s < 0) s = 0;
   const f = Math.max(1, Math.round(fps));
   const total = Math.round(s * f);
-  const fr = total % f;
+  const fr = (total % f) + 1;
   const sec = Math.floor(total / f);
-  const m = Math.floor(sec / 60);
-  return `${m}:${String(sec % 60).padStart(2, '0')}:${String(fr).padStart(f >= 100 ? 3 : 2, '0')}`;
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}+${fr}`;
 }
 
 export function fmtTime(s: number, decimals = 1): string {

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { nearestAspect, outputSize } from '../geometry.ts';
-import { optimizeWithFeedback, set, setPrefs, setSettings, toast, useStore } from '../store.ts';
-import { engine } from '../engine.ts';
+import { optimizeWithFeedback, setPrefs, setSettings, toast, useStore } from '../store.ts';
 import type { AspectChoice } from '../types.ts';
 import { ColorRow } from './Drawer.tsx';
 import { Plain } from './Fold.tsx';
@@ -26,7 +25,6 @@ export function CanvasSheet({ onClose }: { onClose: () => void }) {
   });
   const { aspect, resolution, custom, background } = project.settings;
   const layout = useStore((s) => s.prefs.layout);
-  const muted = useStore((s) => s.muted);
   const size = outputSize(project);
   const [w, setW] = useState(String(size.w));
   const [h, setH] = useState(String(size.h));
@@ -92,22 +90,6 @@ export function CanvasSheet({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <p class="hint">Moves strips to the lowest free lane they fit in.</p>
-      </Plain>
-      <Plain title="Sound">
-        <div class="chips">
-          <button
-            class={`chip ${muted ? 'on' : ''}`}
-            aria-pressed={muted}
-            onClick={() => {
-              const m = !muted;
-              set({ muted: m });
-              engine.setMuted(m);
-              toast(m ? 'Preview muted. The export keeps its sound.' : 'Preview sound on.');
-            }}
-          >
-            Mute the preview
-          </button>
-        </div>
       </Plain>
       <Plain title="Background color">
         <ColorRow label="Background color" value={background} onPick={(c) => setSettings({ background: c })} />

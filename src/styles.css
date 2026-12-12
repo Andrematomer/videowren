@@ -2847,12 +2847,12 @@ button.tl-time.tap {
   transform: none;
   background: transparent !important;
 }
-.tbox-h.corner.crop.tl::after {
+.tbox-h.corner.crop.c-tl::after {
   left: 50%;
   top: 50%;
   transform: translate(-3px, -3px);
 }
-.tbox-h.corner.crop.tr::after {
+.tbox-h.corner.crop.c-tr::after {
   left: 50%;
   top: 50%;
   border-color: #ff4d4d;
@@ -2860,7 +2860,7 @@ button.tl-time.tap {
   border-bottom-color: transparent;
   transform: translate(calc(-100% + 3px), -3px);
 }
-.tbox-h.corner.crop.br::after {
+.tbox-h.corner.crop.c-br::after {
   left: 50%;
   top: 50%;
   border-color: #ff4d4d;
@@ -2868,7 +2868,7 @@ button.tl-time.tap {
   border-top-color: transparent;
   transform: translate(calc(-100% + 3px), calc(-100% + 3px));
 }
-.tbox-h.corner.crop.bl::after {
+.tbox-h.corner.crop.c-bl::after {
   left: 50%;
   top: 50%;
   border-color: #ff4d4d;
@@ -2928,19 +2928,19 @@ button.tl-time.tap {
   width: 26px;
   height: 26px;
 }
-.tbox-h.corner.crop.tl::after {
+.tbox-h.corner.crop.c-tl::after {
   border-top-left-radius: 8px;
   transform: translate(-3px, -3px);
 }
-.tbox-h.corner.crop.tr::after {
+.tbox-h.corner.crop.c-tr::after {
   border-top-right-radius: 8px;
   transform: translate(calc(-100% + 3px), -3px);
 }
-.tbox-h.corner.crop.br::after {
+.tbox-h.corner.crop.c-br::after {
   border-bottom-right-radius: 8px;
   transform: translate(calc(-100% + 3px), calc(-100% + 3px));
 }
-.tbox-h.corner.crop.bl::after {
+.tbox-h.corner.crop.c-bl::after {
   border-bottom-left-radius: 8px;
   transform: translate(-3px, calc(-100% + 3px));
 }

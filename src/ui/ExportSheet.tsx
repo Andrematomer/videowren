@@ -78,6 +78,18 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
             <input class="name-field" value={project.name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} aria-label="File name" maxLength={60} autocomplete="off" />
           </section>
           <section>
+            <h3>Contents</h3>
+            <div class="chips" role="group" aria-label="What to export">
+              <button class={`chip ${s.video !== false ? 'on' : ''}`} aria-pressed={s.video !== false} onClick={() => setN({ video: s.video === false })}>
+                Video
+              </button>
+              <button class={`chip ${s.audio !== false ? 'on' : ''}`} aria-pressed={s.audio !== false} onClick={() => setN({ audio: s.audio === false })}>
+                Audio
+              </button>
+            </div>
+            <p class="hint">Video off makes a sound-only file (.m4a). Audio off makes a silent video.</p>
+          </section>
+          <section>
             <h3>Split into files</h3>
             <div class="chips">
               {SPLITS.map((o) => (
@@ -173,8 +185,8 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
             </p>
           </section>
 
-          <button class="cta" onClick={run} disabled={parts.length === 0}>
-            {parts.length > 1 ? `Export ${parts.length} files` : 'Export video'}
+          <button class="cta" onClick={run} disabled={parts.length === 0 || (s.video === false && s.audio === false)}>
+            {parts.length > 1 ? `Export ${parts.length} files` : s.video === false ? 'Export audio' : 'Export video'}
           </button>
         </>
       )}

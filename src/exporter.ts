@@ -237,8 +237,11 @@ export async function exportProject(
   const { w: outW, h: outH } = outputSize(project);
   const bitrate = videoBitrate(settings, outW, outH);
   const warnings: string[] = [];
+  const withVideo = settings.video !== false;
+  const withAudio = settings.audio !== false;
+  if (!withVideo && !withAudio) throw new FriendlyError('Turn on Video or Audio to export.');
 
-  const codec = await getFirstEncodableVideoCodec(['avc', 'vp9'], { width: outW, height: outH, frameRate: fps, quality: new Quality({ bitrate }) });
+  const codec = !withVideo ? 'avc' : await getFirstEncodableVideoCodec(['avc', 'vp9'], { width: outW, height: outH, frameRate: fps, quality: new Quality({ bitrate }) });
   if (!codec) {
     throw new FriendlyError(
       settings.bitrateMbps != null
@@ -248,7 +251,7 @@ export async function exportProject(
   }
   if (codec !== 'avc') warnings.push("This device can't make H.264 video, so the files use VP9. Some apps may not accept them.");
 
-  const wantsAudio = clips.some((c) => !neverLoud(c) && project.media[c.mediaId]?.hasAudio);
+  const wantsAudio = withAudio && clips.some((c) => !neverLoud(c) && project.media[c.mediaId]?.hasAudio);
   let plan: AudioPlan | null = null;
   if (wantsAudio) {
     plan = typeof AudioEncoder === 'undefined' ? null : await pickAudioPlan(audioBitrate(bitrate));
@@ -286,6 +289,11 @@ export async function exportProject(
         srcs.set(id, { input, sink: null, image: null, at: at && (await at.canDecode()) ? at : null });
         continue;
       }
+      if (!withVideo) {
+        const at = plan ? await input.getPrimaryAudioTrack() : null;
+        srcs.set(id, { input, sink: null, image: null, at: at && (await at.canDecode()) ? at : null });
+        continue;
+      }
       const vt = await input.getPrimaryVideoTrack();
       if (!vt) throw new FriendlyError('A video file has no picture in it.');
       const w = await vt.getDisplayWidth();
@@ -301,8 +309,8 @@ export async function exportProject(
       const frames = part.endFrame - part.startFrame;
       const target = new BufferTarget();
       const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
-      const vs = new CanvasSource(canvas, { codec, quality: new Quality({ bitrate }), keyFrameInterval: 2 });
-      output.addVideoTrack(vs, { frameRate: fps });
+      const vs = withVideo ? new CanvasSource(canvas, { codec, quality: new Quality({ bitrate }), keyFrameInterval: 2 }) : null;
+      if (vs) output.addVideoTrack(vs, { frameRate: fps });
       let as: AudioBufferSource | null = null;
       if (plan) {
         as = new AudioBufferSource({ codec: plan.codec, quality: new Quality({ bitrate: plan.bitrate }) });
@@ -315,7 +323,7 @@ export async function exportProject(
       };
       try {
         await output.start();
-        for (let j = 0; j < frames; j++) {
+        for (let j = 0; j < (withVideo ? frames : 0); j++) {
           if (signal.aborted) throw abortError();
           const t = (part.startFrame + j) / fps;
           ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -354,7 +362,7 @@ export async function exportProject(
             const f = await r.at(srcT);
             if (f) drawLayer(ctx, f.canvas, f.canvas.width, f.canvas.height, look, o);
           }
-          await vs.add(j / fps, 1 / fps);
+          await vs!.add(j / fps, 1 / fps);
           framesDone++;
           const now = performance.now();
           if (now - lastReport > 150) {
@@ -365,7 +373,12 @@ export async function exportProject(
           }
         }
         await closeReaders();
-        vs.close();
+        vs?.close();
+        if (!withVideo) {
+          framesDone += frames;
+          onProgress({ part: pi + 1, parts: parts.length, frame: framesDone, frames: totalFrames });
+        }
+        if (!withVideo && !(as && plan)) throw new FriendlyError('There is no sound to export.');
         if (as && plan) {
           const mix = await renderPartAudio(srcs, clips, part, fps, plan.sampleRate, signal);
           await as.add(mix);
@@ -380,8 +393,8 @@ export async function exportProject(
       const buf = target.buffer;
       if (!buf) throw new FriendlyError('Saving produced no data.');
       results.push({
-        name: parts.length === 1 ? `${base}.mp4` : `${base}_${pi + 1}of${parts.length}.mp4`,
-        blob: new Blob([buf], { type: 'video/mp4' }),
+        name: `${parts.length === 1 ? base : `${base}_${pi + 1}of${parts.length}`}.${withVideo ? 'mp4' : 'm4a'}`,
+        blob: new Blob([buf], { type: withVideo ? 'video/mp4' : 'audio/mp4' }),
         seconds: frames / fps,
       });
       onProgress({ part: pi + 1, parts: parts.length, frame: framesDone, frames: totalFrames });

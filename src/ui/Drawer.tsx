@@ -93,7 +93,7 @@ export function TabBar() {
     const items: { name: 'import' | 'help' | 'canvas' | 'settings' | 'export'; label: string; icon: preact.JSX.Element }[] = [
       { name: 'import', label: 'Add', icon: <SquarePlus /> },
       { name: 'canvas', label: 'Project', icon: <i class={`canvas-ico ${aspect === '1:1' ? 'sq' : aspect === '16:9' || aspect === '5:4' ? 'wide' : ''}`} aria-hidden="true" /> },
-      { name: 'settings', label: 'Preferences', icon: <Gear /> },
+      { name: 'settings', label: 'Settings', icon: <Gear /> },
       { name: 'help', label: 'Help', icon: <Help /> },
       { name: 'export', label: 'Export', icon: <Download /> },
     ];

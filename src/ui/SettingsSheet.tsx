@@ -11,7 +11,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const [confirm, setConfirm] = useState(false);
 
   return (
-    <Sheet title="Preferences" onClose={onClose}>
+    <Sheet title="Settings" onClose={onClose}>
       <section>
         <h3>New pictures stay for</h3>
         <div class="rate-slider">
@@ -80,7 +80,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
             </button>
           ))}
         </div>
-        <p class="hint">Seconds shows 0:03.50. Frames counts frames from the start. Seconds + frame shows 0:03:12, the frame inside that second.</p>
+        <p class="hint">Seconds shows 0:03.50. Frames counts frames from the start. Seconds + frame shows 0:03+12: minute 0, second 3, the 12th frame of that second (frames count from 1).</p>
       </Plain>
 
       <Plain title="Timeline texture while scrolling (experimental)">
@@ -140,7 +140,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           disabled={JSON.stringify(prefs) === JSON.stringify(DEFAULT_PREFS)}
           onClick={() => {
             setPrefs({ ...DEFAULT_PREFS });
-            toast('Preferences are back to their defaults.');
+            toast('Settings are back to their defaults.');
           }}
         >
           Reset settings
