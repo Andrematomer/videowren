@@ -3240,9 +3240,8 @@ button.tl-time.tap {
   animation: none;
   opacity: 0.4;
 }
-.tl-btn.mode.on {
-  background: var(--accent);
-  color: var(--accent-ink);
+.tl-bar .tl-btn.rec-stop {
+  color: #ff453a;
 }
 
 .import-choices {
@@ -3913,17 +3912,20 @@ button.tl-time.tap {
   height: 26px;
 }
 
-/* ---- preview beside the timeline: preview | middle bar as a column | timeline, the tabs along the bottom of the timeline ---- */
+/* ---- preview beside the timeline: preview | middle bar as a column | timeline | the tabs as a column ---- */
+.app.side {
+  --tabs-w: calc(64px + env(safe-area-inset-right, 0px));
+}
 .app.side .editor {
   display: grid;
-  grid-template-columns: var(--pv-w) 52px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: var(--pv-w) 52px minmax(0, 1fr) var(--tabs-w);
+  grid-template-rows: minmax(0, 1fr);
   padding-top: calc(var(--safe-t) + 4px);
   padding-bottom: 0;
 }
 .app.side .stage {
   grid-column: 1;
-  grid-row: 1 / span 2;
+  grid-row: 1;
   min-height: 0;
   padding: 2px 0;
 }
@@ -3984,47 +3986,57 @@ button.tl-time.tap {
   height: 100%;
 }
 .app.side .tabbar {
+  /* the tabs stand in a column on the right, laid out like the middle bar: the same buttons, each one upright */
   position: relative;
   inset: auto;
-  grid-column: 3;
-  grid-row: 2;
-  justify-self: end;
-  width: max(100%, 330px);
+  grid-column: 4;
+  grid-row: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: 4px;
+  width: var(--tabs-w);
+  height: auto;
   max-height: none;
+  padding: 6px 4px 6px 4px;
+  padding-right: calc(4px + env(safe-area-inset-right, 0px));
+  border-top: 0;
+  border-left: 1px solid var(--line);
 }
-.app.side.tabs-over .stage,
-.app.side.tabs-over .tl-bar {
-  grid-row: 1;
+.app.side .tabbar > .tab {
+  flex: 0 1 auto;
+  max-width: none;
+  width: 100%;
+  padding: 7px 2px 5px;
 }
-.app.side.tabs-over .tabbar {
-  grid-column: 1 / -1;
-  justify-self: stretch;
-  width: auto;
-}
-/* the timeline column is too narrow for the tabs but the preview column is not: the tabs sit under the preview, the timeline gets the whole height */
-.app.side.tabs-left .stage {
-  grid-row: 1;
-}
-.app.side.tabs-left .tl-bar,
-.app.side.tabs-left .tl-wrap {
-  grid-row: 1 / span 2;
-}
-.app.side.tabs-left .tabbar {
-  grid-column: 1;
-  grid-row: 2;
-  justify-self: stretch;
-  width: auto;
-}
-.app.side.tabs-left .drawer {
-  bottom: 0;
-}
+/* a tab opens its drawer from the right, next to the column, over the timeline */
 .app.side .drawer {
-  left: calc(var(--pv-w) + 52px);
-  right: 0;
-  bottom: var(--tabbar-h);
+  left: auto;
+  right: var(--tabs-w);
+  top: 0;
+  bottom: 0;
+  width: min(380px, calc(100% - var(--pv-w) - 52px - var(--tabs-w)));
+  max-height: none;
+  height: auto;
+  border-radius: 16px 0 0 16px;
+  border-top: 0;
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 30px rgba(0, 0, 0, 0.5);
+  animation: drawer-left 0.16s ease-out;
 }
-.app.side.tabs-over .drawer {
-  left: 0;
+.app.side .drawer-scrim {
+  bottom: 0;
+  right: var(--tabs-w);
+}
+@keyframes drawer-left {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
 }
 /* carrying in this layout leaves the panes where they are */
 .app.side.carry .tl-bar,
@@ -4056,14 +4068,10 @@ button.tl-time.tap {
   }
   .app.side .editor:not(.focus) .drawer {
     max-width: none;
-    left: calc(var(--pv-w) + 52px);
-    right: 0;
-    width: auto;
+    left: auto;
+    right: var(--tabs-w);
     --dx: 0px;
     transform: none;
-  }
-  .app.side.tabs-over .editor:not(.focus) .drawer {
-    left: 0;
   }
 }
 
@@ -4186,7 +4194,7 @@ button.tl-time.tap {
   position: absolute;
   left: env(safe-area-inset-left, 0px);
   right: env(safe-area-inset-right, 0px);
-  top: env(safe-area-inset-top, 0px);
+  top: calc(env(safe-area-inset-top, 0px) + 22px); /* below the blur iOS puts over the top edge */
   margin: 0;
   padding: 1px 4px;
   font: 10px/14px ui-monospace, Menlo, Consolas, monospace;

@@ -61,12 +61,7 @@ export function App() {
       return 0;
     }
   });
-  const pvW = Math.max(64, Math.min(pvWish || Math.round(vw * 0.4), vw - SIDE_BAR - 90));
-  // the tabs need room: when the timeline column is too narrow for them they reach under the bar column and the preview, to the left
-  const tooNarrowRight = side && vw - pvW - SIDE_BAR < SIDE_TABS;
-  // ... unless the preview column beside it is wide enough: then the tabs go under the preview instead and only reach across when neither fits
-  const tabsLeft = tooNarrowRight && pvW >= SIDE_TABS;
-  const tabsOver = tooNarrowRight && !tabsLeft;
+  const pvW = Math.max(64, Math.min(pvWish || Math.round(vw * 0.4), vw - SIDE_BAR - SIDE_TABS - 90));
   useEffect(() => {
     const f = (e: Event) => setPvWish((e as CustomEvent<number>).detail);
     window.addEventListener('pc-pv-width', f);
@@ -470,7 +465,7 @@ export function App() {
   }, []);
 
   return (
-    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${carrying === 'strip' ? 'carry-strip' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${tabsOver ? 'tabs-over' : ''} ${tabsLeft ? 'tabs-left' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
+    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${carrying === 'strip' ? 'carry-strip' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
       <FilePicker />
       {debug && <DebugOverlay />}
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}

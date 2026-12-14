@@ -4,7 +4,7 @@ import { keyOf } from '../bake.ts';
 import { engine } from '../engine.ts';
 import { thumbUrl } from '../media.ts';
 import { hold, release as releaseHud, say } from '../hud.ts';
-import { SIDE_BAR, useSide } from '../layout.ts';
+import { SIDE_BAR, SIDE_TABS, useSide } from '../layout.ts';
 import { cancelExport } from '../exportRun.ts';
 import { copyClips, hasCopied, pasteCopied, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, getState, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetTransform, stackClips, selectClip, selectionHere, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXf, undo, updateClip, useStore } from '../store.ts';
 import { KEY_LABEL, allKeyTimes, animatedRows, hasKeyAt, hasKeys, rowTimes, sameKey, srcTime, tlTime } from '../keys.ts';
@@ -16,7 +16,7 @@ import { endTake, playTake, recordingSeconds } from '../recorder.ts';
 import { fitFill } from './Preview.tsx';
 import { Pie } from './Pie.tsx';
 import { NavAid } from './NavAid.tsx';
-import { ArrowLeft, ArrowRight, DiamondIcon, ReplaceIcon, MicIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, Undo, VolumeOff, VolumeOn, Close } from './icons.tsx';
+import { ArrowLeft, ArrowRight, DiamondIcon, ReplaceIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, Undo, VolumeOff, VolumeOn, Close } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
 import { outputSize } from '../geometry.ts';
 
@@ -680,10 +680,9 @@ export function Timeline() {
         // on the picture of a strip that is open for editing a sideways drag slides the picture inside it; on any other strip it moves the
         // timeline like a finger does (picking the strip up needs a hold)
         if (pm.onStrip && pm.axis === 'x' && slipRef.current) return void (pm = null);
-        if (pm.axis === 'y') {
-          if (st.current && !st.current.active) (clearTimeout(st.current.timer), (st.current = null));
-          if (slipRef.current && !slipRef.current.active) slipRef.current = null;
-        }
+        // the timeline takes the pointer now, the strip under it will not hear another move: its pick-up timer must not fire (a scroll is not a hold)
+        if (st.current && !st.current.active) (clearTimeout(st.current.timer), (st.current = null));
+        if (pm.axis === 'y' && slipRef.current && !slipRef.current.active) (clearTimeout(slipTimer.current), (slipRef.current = null));
         if (boxRef.current) (clearTimeout(boxRef.current.timer), (boxRef.current = null));
         swallow.current = true;
         try {
@@ -1373,7 +1372,7 @@ export function Timeline() {
     if (app.classList.contains('side')) {
       // preview beside the timeline: the bar (or the ruler) moves the line between them sideways
       const w0 = parseFloat(getComputedStyle(app).getPropertyValue('--pv-w')) || 160;
-      const top = window.innerWidth - SIDE_BAR - 90;
+      const top = window.innerWidth - SIDE_BAR - SIDE_TABS - 90;
       barDrag.current = { side: true, x0: e.clientX, id: e.pointerId, y0: e.clientY, h0: w0, lo: 64, hi: top, thr: top + 28, armed: false, drag: false, cur: w0, el: e.currentTarget as HTMLElement };
       return;
     }
@@ -1499,8 +1498,11 @@ export function Timeline() {
     </button>
   );
   const micBtn = (
-    <button class={`tl-btn mode ${micOn ? 'on' : ''}`} aria-pressed={micOn} aria-label={micOn ? 'Stop recording' : 'Record audio'} onClick={() => (micOn ? stopMic() : startMic())}>
-      <MicIcon />
+    // only shown while recording: a plain stop button (a red square), not a switch
+    <button class="tl-btn mode rec-stop" aria-label="Stop recording" onClick={stopMic}>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor" />
+      </svg>
     </button>
   );
   const splitBtn = (

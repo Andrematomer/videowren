@@ -3,7 +3,8 @@ import { useStore } from './store.ts';
 
 /** width of the middle bar's column (side by side), and the width the five tabs need */
 export const SIDE_BAR = 52;
-export const SIDE_TABS = 330;
+/** width of the column of tabs on the right (without the safe area) */
+export const SIDE_TABS = 64;
 
 /** true while the window is wider than it is tall (a phone held sideways, a computer) */
 export function useWide(): boolean {
