@@ -83,17 +83,16 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         <p class="hint">Seconds shows 0:03.50. Frames counts frames from the start. Seconds + frame shows 0:03+12: minute 0, second 3, the 12th frame of that second (frames count from 1).</p>
       </Plain>
 
-      <Plain title="Timeline texture while scrolling (experimental)">
-        <div class="chips" role="group" aria-label="Timeline texture while scrolling or zooming">
-          {([['none', 'None'], ['voronoi', 'Cells'], ['grid', 'Grid lines']] as const).map(([v, label]) => (
-            <button key={v} class={`chip ${prefs.navAid === v ? 'on' : ''}`} aria-pressed={prefs.navAid === v} onClick={() => setPrefs({ navAid: v })}>
-              {label}
+      <Plain title="Layout">
+        <div class="chips" role="group" aria-label="Layout">
+          {(['auto', 'rows', 'columns'] as const).map((l) => (
+            <button key={l} class={`chip ${prefs.layout === l ? 'on' : ''}`} aria-pressed={prefs.layout === l} onClick={() => setPrefs({ layout: l })}>
+              {l === 'auto' ? 'By window' : l === 'rows' ? 'Top-down' : 'Left-right'}
             </button>
           ))}
         </div>
-        <p class="hint">A faint pattern that moves with the timeline while you scroll or zoom, to make it easier to follow. It disappears when you let go. It may be removed again.</p>
+        <p class="hint">Top-down puts the preview above the timeline, left-right puts them side by side. By window picks by the shape of the screen.</p>
       </Plain>
-
       <Plain title="Timeline strip height">
         <div class="chips" role="group" aria-label="Timeline strip height mode">
           <button class={`chip ${prefs.rowAuto ? 'on' : ''}`} aria-pressed={prefs.rowAuto} onClick={() => setPrefs({ rowAuto: true })}>

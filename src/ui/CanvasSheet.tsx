@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { nearestAspect, outputSize } from '../geometry.ts';
-import { optimizeWithFeedback, setPrefs, setSettings, toast, useStore } from '../store.ts';
+import { optimizeWithFeedback, setSettings, toast, useStore } from '../store.ts';
 import type { AspectChoice } from '../types.ts';
 import { ColorRow } from './Drawer.tsx';
 import { Plain } from './Fold.tsx';
@@ -24,7 +24,6 @@ export function CanvasSheet({ onClose }: { onClose: () => void }) {
     return turned ? { w: m.height, h: m.width } : { w: m.width, h: m.height };
   });
   const { aspect, resolution, custom, background } = project.settings;
-  const layout = useStore((s) => s.prefs.layout);
   const size = outputSize(project);
   const [w, setW] = useState(String(size.w));
   const [h, setH] = useState(String(size.h));
@@ -72,16 +71,6 @@ export function CanvasSheet({ onClose }: { onClose: () => void }) {
         <p class="hint">
           Now {size.w}×{size.h}. Sides go from {MIN_SIDE} to {MAX_SIDE} pixels and are made even. A big canvas may not encode on every device.
         </p>
-      </Plain>
-      <Plain title="Layout">
-        <div class="chips" role="group" aria-label="Layout">
-          {(['auto', 'rows', 'columns'] as const).map((l) => (
-            <button key={l} class={`chip ${layout === l ? 'on' : ''}`} aria-pressed={layout === l} onClick={() => setPrefs({ layout: l })}>
-              {l === 'auto' ? 'By window' : l === 'rows' ? 'Top-down' : 'Left-right'}
-            </button>
-          ))}
-        </div>
-        <p class="hint">Top-down puts the preview above the timeline, left-right puts them side by side. By window picks by the shape of the screen.</p>
       </Plain>
       <Plain title="Timeline">
         <div class="chips">

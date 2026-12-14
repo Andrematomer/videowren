@@ -41,6 +41,9 @@ export function DebugOverlay() {
   useEffect(() => {
     const canvas = cv.current!;
     const out = log.current!;
+    // which device and way of running this is, so two recordings can be told apart
+    const ua = navigator.userAgent;
+    const platform = `${/iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) && navigator.maxTouchPoints > 1 ? 'iPadOS' : /Mac/.test(ua) ? 'macOS' : 'other'} ${window.matchMedia('(display-mode: standalone)').matches ? 'app' : 'browser'}`;
     const pts = new Map<number, Pt>();
     const lines: string[] = [];
     let touches = 0;
@@ -50,7 +53,7 @@ export function DebugOverlay() {
     const now = () => ((performance.now() - T0) / 1000).toFixed(3);
     const say = (s: string) => {
       lines.push(`${(+now()).toFixed(2)} ${s}`);
-      if (lines.length > 12) lines.shift();
+      if (lines.length > 9) lines.shift();
       dirty = true;
     };
     const fit = () => {
@@ -188,7 +191,7 @@ export function DebugOverlay() {
       }
       g.globalAlpha = 1;
       // one line only: the newest event first, older ones after it (the line is cut on its right side)
-      out.textContent = `${n}p ${touches}t | ` + [...lines].reverse().join(' | ');
+      out.textContent = `${platform} | ${n}p ${touches}t\n` + [...lines].reverse().join('\n'); // one line per event, newest first
     };
     // what the app itself decides: selection and mode changes, and the transform box appearing and disappearing in the page
     const brief = () => {

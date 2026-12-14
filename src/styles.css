@@ -3842,23 +3842,6 @@ button.tl-time.tap {
   color: var(--accent);
 }
 
-/* the experimental texture over the timeline while it is scrolled or zoomed */
-.nav-aid {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 3;
-  opacity: 0;
-  transition: opacity 0.22s ease-out;
-  image-rendering: auto;
-}
-.nav-aid.on {
-  opacity: 1;
-  transition-duration: 0.06s;
-}
-
 /* layers alternate in brightness (like the tracks of Blender's sequencer), so the border between two of them can be seen on a dim screen too */
 .tl-lane {
   background: rgba(255, 255, 255, 0.095);
@@ -4200,7 +4183,7 @@ button.tl-time.tap {
   font: 10px/14px ui-monospace, Menlo, Consolas, monospace;
   color: #fff;
   background: rgba(0, 0, 0, 0.6);
-  white-space: nowrap;
+  white-space: pre;
   overflow: hidden;
 }
 
@@ -4274,12 +4257,36 @@ button.tl-time.tap {
   gap: 6px;
 }
 .app.side .drop-opt {
+  /* the same four places as in the top-down layout: icon and name, in a column that fits the middle bar */
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  width: 100%;
+  height: 64px;
+  border-radius: 20px;
   align-self: center;
+  gap: 3px;
+  font-size: 10px;
 }
-.app.side .drop-opt span {
-  display: none;
+.app.side .drop-opt svg {
+  width: 22px;
+  height: 22px;
+}
+.app.side .drop-opt.on {
+  transform: scale(1.06);
+}
+
+/* capsule shapes for segmented controls and buttons (the shape only, after the iOS look) */
+.seg,
+.seg button,
+.chip,
+.btn,
+.tab,
+.tabbar > .tab {
+  border-radius: 999px;
+}
+.seg::before,
+.sheet-panel .chips::before {
+  border-radius: 999px;
+}
+.app.side .tabbar > .tab {
+  border-radius: 22px;
 }

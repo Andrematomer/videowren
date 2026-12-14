@@ -160,7 +160,7 @@ export class PreviewEngine {
   hasFullFrame(clipId: string): boolean {
     const clip = this.deps.getProject().clips.find((c) => c.id === clipId);
     const f = clip && this.full.get(clipId);
-    return !!clip && !!f && f.media === clip.mediaId && Math.abs(f.t - sourceAt(clip, this.tl)) < 0.03;
+    return !!clip && !!f && f.media === clip.mediaId && Math.abs(f.t - sourceAt(clip, this.vt)) < 0.03;
   }
   private fullGen = 0;
   private full = new Map<string, { media: string; t: number; c: CanvasImageSource & { width: number; height: number }; big: boolean }>();
@@ -173,13 +173,13 @@ export class PreviewEngine {
     this.fullOk = true;
     this.draw();
     const p = this.deps.getProject();
-    const here = new Set(activeAt(p.clips, this.tl).map((i) => p.clips[i]!.id));
+    const here = new Set(activeAt(p.clips, this.vt).map((i) => p.clips[i]!.id));
     for (const id of [...this.full.keys()]) if (!here.has(id)) this.full.delete(id); // a full-size frame is big: only the ones on screen are kept
-    for (const i of activeAt(p.clips, this.tl)) {
+    for (const i of activeAt(p.clips, this.vt)) {
       const clip = p.clips[i]!;
       const media = p.media[clip.mediaId];
       if (!media || media.kind === 'image' || media.kind === 'audio' || !(this.deps.hasProxy(clip.mediaId) || this.deps.isBuilding(clip.mediaId))) continue;
-      const t = sourceAt(clip, this.tl);
+      const t = sourceAt(clip, this.vt);
       const have = this.full.get(clip.id);
       const same = !!have && have.media === clip.mediaId && Math.abs(have.t - t) < 0.03;
       if (same && have.big) continue;
@@ -347,7 +347,7 @@ export class PreviewEngine {
   /** the clip that is on screen on top right now (what a finger on the preview moves) */
   currentIndex(): number {
     const clips = this.deps.getProject().clips;
-    const shown = activeAt(clips, this.tl).filter((i) => (this.deps.getProject().media[clips[i]!.mediaId]?.kind !== 'audio' && !this.deps.getProject().media[clips[i]!.mediaId]?.adjust));
+    const shown = activeAt(clips, this.vt).filter((i) => (this.deps.getProject().media[clips[i]!.mediaId]?.kind !== 'audio' && !this.deps.getProject().media[clips[i]!.mediaId]?.adjust));
     return shown.length ? shown[shown.length - 1]! : -1;
   }
 
@@ -355,7 +355,15 @@ export class PreviewEngine {
 
   /** called after every drawing (the note over a building video follows the picture while it is moved) */
   onDraw: (() => void) | null = null;
-  draw(): void {
+  /** the moment the picture is drawn for: at the very end of the timeline nothing is under the yellow line, so the last frame stays on screen */
+  private get vt(): number {
+    if (this.openEnd) return this.tl;
+    const p = this.deps.getProject();
+    const total = totalOf(p.clips);
+    return total > 0 && this.tl >= total - 1e-6 ? Math.max(0, total - 1 / Math.max(1, p.settings.fps || 30)) : this.tl;
+  }
+
+    draw(): void {
     const ctx = this.ctx;
     const canvas = this.canvas;
     if (!ctx || !canvas) return;
@@ -368,12 +376,12 @@ export class PreviewEngine {
     ctx.fillStyle = p.settings.background || '#000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     // while an edge of a strip is trimmed, the preview shows that strip alone, at the frame the edge is on
-    const list = this.isolate && this.scrub ? new Set([this.scrub.index]) : new Set(activeAt(p.clips, this.tl));
+    const list = this.isolate && this.scrub ? new Set([this.scrub.index]) : new Set(activeAt(p.clips, this.vt));
     if (this.scrub) list.add(this.scrub.index);
     const order = [...list].sort((a, b) => (p.clips[a]?.track ?? 0) - (p.clips[b]?.track ?? 0) || a - b);
     for (const i of order) {
       const clip0 = p.clips[i];
-      const clip = clip0 && resolveClip(clip0, this.tl); // animated values as they are at the yellow line
+      const clip = clip0 && resolveClip(clip0, this.vt); // animated values as they are at the yellow line
       const media = clip && p.media[clip.mediaId];
       if (!clip || !media || media.kind === 'audio') continue;
       const o = { outW: canvas.width, outH: canvas.height, view: this.liveMany?.get(i) ?? (this.live && this.live.index === i ? this.live.view : clip.view), keepBackground: true };
@@ -404,7 +412,7 @@ export class PreviewEngine {
         continue;
       }
       const hi = still ? this.full.get(clip.id) : undefined;
-      if (hi && hi.media === clip.mediaId && Math.abs(hi.t - sourceAt(clip, this.tl)) < 0.03) {
+      if (hi && hi.media === clip.mediaId && Math.abs(hi.t - sourceAt(clip, this.vt)) < 0.03) {
         drawLayer(ctx, hi.c, hi.c.width, hi.c.height, look, o);
         continue;
       }
@@ -537,7 +545,7 @@ export class PreviewEngine {
         const clip = clips[tg.index];
         const c = this.canvas;
         if (!clip || !c || !this.isVideo(clip)) continue;
-        const keep = new Set(activeAt(clips, this.tl).map((i) => clips[i]!.id));
+        const keep = new Set(activeAt(clips, this.vt).map((i) => clips[i]!.id));
         keep.add(clip.id);
         const pl = this.assign(clip, keep);
         if (!pl) continue;
@@ -925,12 +933,12 @@ export class PreviewEngine {
     this.scrub = null;
     const clips = this.deps.getProject().clips;
     this.tl = Math.max(0, this.openEnd ? t : Math.min(t, totalOf(clips)));
-    this.sync(this.tl, false);
+    this.sync(this.vt, false);
     const seeks: Promise<void>[] = [];
-    for (const i of activeAt(clips, this.tl)) {
+    for (const i of activeAt(clips, this.vt)) {
       const clip = clips[i]!;
       const pl = this.players.find((x) => x.clipId === clip.id);
-      if (pl && this.isVideo(clip)) seeks.push(this.seekPlayer(pl, sourceAt(clip, this.tl)));
+      if (pl && this.isVideo(clip)) seeks.push(this.seekPlayer(pl, sourceAt(clip, this.vt)));
     }
     this.draw();
     await Promise.all(seeks);
@@ -1015,7 +1023,7 @@ export class PreviewEngine {
         if (!clip) continue;
         this.scrub = { index: tg.index, t: tg.t };
         if (this.isVideo(clip)) {
-          const keep = new Set(activeAt(clips, this.tl).map((i) => clips[i]!.id));
+          const keep = new Set(activeAt(clips, this.vt).map((i) => clips[i]!.id));
           keep.add(clip.id);
           const pl = this.assign(clip, keep);
           if (pl) await this.seekPlayer(pl, Math.max(0, tg.t));

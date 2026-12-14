@@ -574,7 +574,9 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     if (m0 && m0.text !== undefined) {
       // a text: a tap on it opens the keyboard, in whatever mode the strip was (a field the phone still counts as focused would not open it
       // again, so it is let go first). Tapping somewhere else is what closes the keyboard.
-      if (!st0.handles) set({ handles: true });
+      // a tap on a text that is already in edit mode (typing) leads back to select mode and closes the keyboard
+      if (st0.handles) return void (blurText?.(), set({ handles: false }));
+      set({ handles: true });
       if (touch) return void (wantText = performance.now());
       blurText?.();
       return void focusText?.();
@@ -765,6 +767,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const b = base.current;
     const c = current();
     if (!b || !c) return;
+    if (c.media.text !== undefined && getState().handles) return; // typing in a text: it cannot be moved or scaled, only in select mode
     if (!fine.current) {
       // any finger moving more than a wobble restarts the hold timer
       for (const [id, p] of pts.current) {
@@ -1435,7 +1438,8 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   const selected = useStore((s) => s.selected);
   const clip = useStore((s) => clipAt(s, s.selected));
   const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
-  const editing = editMode && media?.text === undefined; // a text can't be cropped: its edit mode (typing) keeps the scaling handles
+  const editing = editMode && media?.text === undefined;
+  const textEdit = editMode && media?.text !== undefined; // typing in a text: the box is red like in crop mode, with no handles (leave typing mode to move or scale)
   const [drag, setDrag] = useState<{ view: View; crop: Crop } | null>(null);
   const [quiet, setQuiet] = useState(quietNow());
   // while fingers work on the picture the outline stays and follows it; only the handles step aside
@@ -1776,19 +1780,19 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   );
   return (
     <>
-      <svg class={`tbox ${editing ? 'edit' : ''}`} width={W} height={H} aria-hidden="true">
+      <svg class={`tbox ${editing || textEdit ? 'edit' : ''}`} width={W} height={H} aria-hidden="true">
         <polygon points={poly} />
-        {!editing && <line x1={at(xm, y0).x} y1={at(xm, y0).y} x2={pos.rot.x} y2={pos.rot.y} />}
+        {!editing && !textEdit && <line x1={at(xm, y0).x} y1={at(xm, y0).y} x2={pos.rot.x} y2={pos.rot.y} />}
       </svg>
-      {!quiet && handle('t', `side h ${editing ? 'editbar' : ''}`)}
-      {!quiet && handle('b', `side h ${editing ? 'editbar' : ''}`)}
-      {!quiet && handle('l', `side v ${editing ? 'editbar' : ''}`)}
-      {!quiet && handle('r', `side v ${editing ? 'editbar' : ''}`)}
-      {!quiet && handle('tl', editing ? 'corner crop c-tl' : 'corner')}
-      {!quiet && handle('tr', editing ? 'corner crop c-tr' : 'corner')}
-      {!quiet && handle('br', editing ? 'corner crop c-br' : 'corner')}
-      {!quiet && handle('bl', editing ? 'corner crop c-bl' : 'corner')}
-      {!quiet && !editing && handle('rot', 'rotor')}
+      {!quiet && !textEdit && handle('t', `side h ${editing ? 'editbar' : ''}`)}
+      {!quiet && !textEdit && handle('b', `side h ${editing ? 'editbar' : ''}`)}
+      {!quiet && !textEdit && handle('l', `side v ${editing ? 'editbar' : ''}`)}
+      {!quiet && !textEdit && handle('r', `side v ${editing ? 'editbar' : ''}`)}
+      {!quiet && !textEdit && handle('tl', editing ? 'corner crop c-tl' : 'corner')}
+      {!quiet && !textEdit && handle('tr', editing ? 'corner crop c-tr' : 'corner')}
+      {!quiet && !textEdit && handle('br', editing ? 'corner crop c-br' : 'corner')}
+      {!quiet && !textEdit && handle('bl', editing ? 'corner crop c-bl' : 'corner')}
+      {!quiet && !editing && !textEdit && handle('rot', 'rotor')}
     </>
   );
 }

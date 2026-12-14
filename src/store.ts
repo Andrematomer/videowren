@@ -12,7 +12,7 @@ import { activeAt, clipDuration, clipEnd, endOfTrack, overwriteOverlaps, freeTra
 import { NO_FX } from './layers.ts';
 import { DEFAULT_SETTINGS, emptyProject, type Clip, type Fx, type ExportSettings, type MediaInfo, type Project, type View } from './types.ts';
 
-export type Tool = 'replace' | 'speed' | 'audio' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline';
+export type Tool = 'replace' | 'speed' | 'audio' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline' | 'appearance';
 export type Sheet = 'none' | 'export' | 'settings' | 'canvas' | 'help' | 'import';
 
 export interface Toast {
@@ -98,7 +98,6 @@ export interface AppPrefs {
   /** strips are sized so every shown lane fits */
   rowAuto: boolean;
   /** an experimental texture over the timeline while it is scrolled or zoomed */
-  navAid: 'none' | 'voronoi' | 'grid';
   /** draw every finger, pen and mouse pointer and log what the page receives (for screen recordings) */
   debug: boolean;
   /** vibrate on holds, double taps and snaps (devices that support it) */
@@ -107,7 +106,7 @@ export interface AppPrefs {
   timeShow: 'seconds' | 'frames' | 'both';
 }
 
-export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 2, layout: 'auto', previewLong: 240, previewFps: 30, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, navAid: 'none', timeShow: 'seconds', debug: false };
+export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 2, layout: 'auto', previewLong: 240, previewFps: 30, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, timeShow: 'seconds', debug: false };
 
 function loadAppPrefs(): AppPrefs {
   try {
@@ -644,10 +643,24 @@ function carried(old: Clip, oldMedia: MediaInfo | undefined, next: MediaInfo, ba
   return out;
 }
 
+/** the time covered by the picked strip(s), or null when nothing is picked */
+function pickedSpan(): { at: number; dur: number } | null {
+  const clips = state.project.clips;
+  const picked = state.multi.length > 0 ? clips.filter((c) => state.multi.includes(c.id)) : clips[state.selected] ? [clips[state.selected]!] : [];
+  if (!picked.length) return null;
+  const from = Math.min(...picked.map((c) => c.at));
+  const to = Math.max(...picked.map((c) => clipEnd(c)));
+  if (to - from <= 0.05) return null;
+  return { at: Math.round(from * 100) / 100, dur: Math.round((to - from) * 100) / 100 };
+}
+
 function placeNew(mode: AddMode): { at: number; track: number; dur: number; replace?: string; old?: Clip } {
   const sel = mode === 'replace' && state.multi.length === 0 ? state.project.clips[state.selected] : undefined;
   if (sel) return { at: sel.at, track: sel.track, dur: clipDuration(sel), replace: sel.id, old: sel };
   const dur = state.prefs.imageSeconds;
+  // something picked: a new text or color covers exactly the picked strips, on a lane above everything (like an adjustment layer)
+  const span = mode === 'playhead' ? pickedSpan() : null;
+  if (span) return { at: span.at, track: state.project.clips.reduce((m, c) => Math.max(m, c.track), 0) + 1, dur: span.dur };
   if (mode === 'end') return { at: totalOf(state.project.clips), track: 0, dur };
   return { at: state.playhead, track: freeTrack(state.project.clips, state.playhead, dur, 0), dur };
 }
@@ -899,12 +912,18 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
       prepared.delete(file);
       media[id] = info;
       const base = audio ? state.project.clips.reduce((m, c) => Math.min(m, c.track), state.project.clips.length ? Infinity : 0) : 0; // sounds start on the lowest lane in use
-      const end = image ? Math.min(info.duration, state.prefs.imageSeconds) : info.duration;
+      let end = image ? Math.min(info.duration, state.prefs.imageSeconds) : info.duration;
       let at: number;
       let track = base;
       if (replaced) {
         at = replaced.at;
         track = replaced.track;
+      } else if (mode === 'playhead' && image && files.length === 1 && pickedSpan()) {
+        // one picture while strips are picked: it covers exactly them, on a lane above everything
+        const span = pickedSpan()!;
+        at = span.at;
+        end = span.dur;
+        track = state.project.clips.reduce((m, c) => Math.max(m, c.track), 0) + 1;
       } else if (mode === 'playhead') {
         // as layers: every file starts at the yellow line, each on its own lane; the lanes are settled for the whole group afterwards
         at = Math.round(state.playhead * 100) / 100;

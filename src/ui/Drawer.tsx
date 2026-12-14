@@ -27,6 +27,7 @@ const TABS: TabDef[] = [
   { key: 'font', name: 'Font', icon: TextIcon },
   { key: 'color', name: 'Color', icon: () => <PaintBucket /> },
   { key: 'outline', name: 'Outline', icon: OutlineIcon },
+  { key: 'appearance', name: 'Appearance', icon: () => <PaintBucket /> },
   { key: 'speed', name: 'Speed', icon: Speed },
   { key: 'audio', name: 'Audio', icon: Sound },
   { key: 'look', name: 'Adjustment', icon: Look },
@@ -40,7 +41,7 @@ export function tabsFor(m: MediaInfo | undefined): Tool[] {
   return ['replace', ...tabsOf(m)];
 }
 function tabsOf(m: MediaInfo): Tool[] {
-  if (m.text !== undefined) return ['font', 'color', 'outline', 'look', 'effects'];
+  if (m.text !== undefined) return ['font', 'appearance', 'look', 'effects'];
   if (m.solid !== undefined) return ['color', 'look', 'effects'];
   if (m.kind === 'image') return ['look', 'effects'];
   if (m.kind === 'audio') return ['speed', 'audio'];
@@ -302,7 +303,7 @@ export function Drawer() {
           </section>
         )}
 
-        {tab === 'color' && (
+        {(tab === 'color' || tab === 'appearance') && (
           <section>
             {media.solid !== undefined ? (
               <ColorRow label="Color" value={media.solid} onPick={(c) => each((i) => void setSolidColor(i, c))} />
@@ -312,7 +313,7 @@ export function Drawer() {
           </section>
         )}
 
-        {tab === 'outline' && (
+        {(tab === 'outline' || tab === 'appearance') && (
           <section>
             {row('Thickness', `${outlineWidth}`, () => each((i) => void editText(i, { width: 14 })), <Slider label="Outline thickness" value={outlineWidth} min={0} max={40} step={1} fineStep={0.5} valueText={`${outlineWidth}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => {
               const w = Math.round(v);

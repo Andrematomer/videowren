@@ -15,7 +15,6 @@ import { aim, showDropPreview, whereAt } from '../dropAim.ts';
 import { endTake, playTake, recordingSeconds } from '../recorder.ts';
 import { fitFill } from './Preview.tsx';
 import { Pie } from './Pie.tsx';
-import { NavAid } from './NavAid.tsx';
 import { ArrowLeft, ArrowRight, DiamondIcon, ReplaceIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, Undo, VolumeOff, VolumeOn, Close } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
 import { outputSize } from '../geometry.ts';
@@ -153,9 +152,7 @@ export function Timeline() {
   const swallow = useRef(false);
 
   const prefRow = useStore((s) => s.prefs.rowScale);
-  const navAid = useStore((s) => s.prefs.navAid);
   const side = useSide();
-  const lastWheel = useRef(0);
   const rowAuto = useStore((s) => s.prefs.rowAuto);
   const [viewH, setViewH] = useState(200);
   /** the lane a carried strip was picked from, and where the finger was on it: the room that opens up keeps that lane under the finger */
@@ -657,14 +654,14 @@ export function Timeline() {
       trail = [];
     };
     // a mouse has no touch scrolling: drag sideways to seek, up or down to zoom (same rule as a finger)
-    let pm: { id: number; x: number; left: number; y: number; pps0: number; axis: 'x' | 'y' | null; onStrip: boolean } | null = null;
+    let pm: { id: number; x: number; left: number; top: number; y: number; pps0: number; axis: 'x' | 'y' | null; scrollY: boolean; onStrip: boolean } | null = null;
     const mDown = (e: PointerEvent) => {
       const onStrip = !!(e.target as Element).closest('.strip-clip');
       if ((e.pointerType !== 'mouse' && e.pointerType !== 'pen') || e.button !== 0 || (e.target as Element).closest('.trim-h, .tl-ruler') || (!onStrip && (e.target as Element).closest('button'))) return;
       touching.current = true;
       engine.holding = true;
       clearTimeout(settle.current);
-      pm = { id: e.pointerId, x: e.clientX, left: el.scrollLeft, y: e.clientY, pps0: live.current.pps, axis: null, onStrip };
+      pm = { id: e.pointerId, x: e.clientX, left: el.scrollLeft, top: el.scrollTop, y: e.clientY, pps0: live.current.pps, axis: null, scrollY: false, onStrip };
     };
     const mMove = (e: PointerEvent) => {
       if (!pm || pm.id !== e.pointerId) return;
@@ -677,6 +674,8 @@ export function Timeline() {
       if (pm.axis === null) {
         if (Math.hypot(dx, dy) < 8) return;
         pm.axis = Math.abs(dy) > Math.abs(dx) * 1.2 ? 'y' : 'x';
+        // same rule as a finger: with more layers than fit, up and down scrolls the layers; otherwise it zooms
+        pm.scrollY = pm.axis === 'y' && el.scrollHeight > el.clientHeight + 2;
         // on the picture of a strip that is open for editing a sideways drag slides the picture inside it; on any other strip it moves the
         // timeline like a finger does (picking the strip up needs a hold)
         if (pm.onStrip && pm.axis === 'x' && slipRef.current) return void (pm = null);
@@ -692,6 +691,7 @@ export function Timeline() {
         }
       }
       if (pm.axis === 'x') el.scrollLeft = pm.left - dx;
+      else if (pm.scrollY) el.scrollTop = pm.top - dy;
       else {
         pinching.current = true;
         setPps(Math.max(MIN_PPS, Math.min(MAX_PPS, pm.pps0 * Math.exp(-dy / 140))));
@@ -1474,7 +1474,8 @@ export function Timeline() {
   const fpsN = Math.max(1, fps);
   const kEps = 0.5 / fpsN;
   const kt: number[] = (() => {
-    if (!selClip || !hasSel) return [];
+    // nothing selected: the arrows seek to the first frame of the previous / next strip on any layer (nothing gets selected)
+    if (!selClip || !hasSel) return [...new Set(clips.map((c) => Math.round(c.at * 1000) / 1000))].sort((x, y) => x - y);
     const a = selClip.at;
     const z = Math.max(a, clipEnd(selClip) - 1 / fpsN);
     const mid = allKeyTimes(selClip).map((t) => tlTime(selClip, t)).filter((t) => t > a + kEps && t < z - kEps).sort((x, y) => x - y);
@@ -1490,6 +1491,7 @@ export function Timeline() {
     engine.pause();
     glideTime(t, null);
     const i = kt.indexOf(t);
+    if (!selClip || !hasSel) return say(`Strip start ${fmtTime(t, 2)}`);
     say(i === 0 ? 'First frame' : i === kt.length - 1 ? 'Last frame' : `Keyframe ${i} of ${kt.length - 2}`);
   };
   const playBtn = (
@@ -1614,8 +1616,7 @@ export function Timeline() {
           document.body,
         )}
       <div class="tl-wrap">
-        <NavAid mode={navAid} scroller={scroller} getPps={() => live.current.pps} touching={touching} lastInput={lastWheel} />
-        <div class={`tl-scroll ${fit || fz ? 'fit' : ''}`} ref={scroller} onWheel={() => (lastWheel.current = performance.now())} onScroll={onScroll} onPointerDown={boxDown} onPointerMove={boxMove} onPointerUp={boxUp} onPointerCancel={boxUp}>
+        <div class={`tl-scroll ${fit || fz ? 'fit' : ''}`} ref={scroller} onScroll={onScroll} onPointerDown={boxDown} onPointerMove={boxMove} onPointerUp={boxUp} onPointerCancel={boxUp}>
           <div class="tl-inner" style={{ width: `${width}px`, minHeight: `${height}px` }} onClick={(e) => e.target === e.currentTarget && deselect()}>
             <div class="tl-ruler" style={{ height: `${RULER}px` }} {...barProps}>
               {ticks.map((t) => (
