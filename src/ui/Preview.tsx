@@ -444,12 +444,85 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       releaseHud();
       return;
     }
+    const sa = sAnim.current;
+    if (sa && !armed) {
+      // let go while it was sliding back: the picture stays with the finger
+      cancelAnimationFrame(sa.raf);
+      sAnim.current = null;
+      engine.cropLive = null;
+    } else if (sa && armed && v) {
+      sa.commit = true;
+      sa.fix = v;
+      cancelAnimationFrame(sa.raf);
+      if (sa.k >= 1) finishSnap();
+      else sa.raf = requestAnimationFrame(snapTick);
+      return;
+    }
     if (armed && v) return void snapNow(armed, v);
     if (v && v !== clipAt(getState(), getState().selected)?.view) {
       updateClip(getState().selected, { view: v });
       engine.live = null;
       engine.draw();
     }
+  };
+  /** the picture slides to the half / quarter it would snap to while the finger is still held; moving away slides it back */
+  const sAnim = useRef<{ idx: number; r: ReturnType<typeof fitSegment>; c0: Crop; c1: Crop; plain: boolean; rc: Crop; label: string; k: number; dir: 1 | -1; t: number; raf: number; commit: boolean; fix: View | null } | null>(null);
+  const finishSnap = () => {
+    const a = sAnim.current;
+    if (!a) return;
+    cancelAnimationFrame(a.raf);
+    sAnim.current = null;
+    engine.live = null;
+    engine.cropLive = null;
+    updateClip(a.idx, { view: a.r.view, crop: a.plain ? undefined : a.rc });
+    engine.draw();
+    say(a.label);
+  };
+  const snapTick = () => {
+    const a = sAnim.current;
+    if (!a) return;
+    const now = performance.now();
+    a.k = Math.max(0, Math.min(1, a.k + (a.dir * (now - a.t)) / 240));
+    a.t = now;
+    const f = a.fix ?? live.current;
+    if (!f) return void (sAnim.current = null);
+    const e = 1 - Math.pow(1 - a.k, 3);
+    const lerp = (x: number, y: number) => x + (y - x) * e;
+    engine.live = { index: a.idx, view: { x: lerp(f.x, a.r.view.x), y: lerp(f.y, a.r.view.y), zoom: lerp(f.zoom, a.r.view.zoom), rot: f.rot + normAngle(a.r.view.rot - f.rot) * e } };
+    engine.cropLive = a.k <= 0 ? null : { index: a.idx, crop: { l: lerp(a.c0.l, a.c1.l), t: lerp(a.c0.t, a.c1.t), r: lerp(a.c0.r, a.c1.r), b: lerp(a.c0.b, a.c1.b) } };
+    engine.draw();
+    if (a.k >= 1) {
+      if (a.commit) finishSnap();
+      return;
+    }
+    if (a.k <= 0 && a.dir < 0) return void (sAnim.current = null);
+    a.raf = requestAnimationFrame(snapTick);
+  };
+  const armSnap = (T: Rect) => {
+    const c = current();
+    const f = live.current;
+    if (!c || !f) return;
+    const { boxW: W, boxH: H } = sizes.current;
+    const inset = c.media.solid === undefined ? c.media.textBox : undefined;
+    const isText = c.media.text !== undefined;
+    const r = fitSegment(f, inkCrop(c.clip, c.media), inset, c.media.width, c.media.height, W, H, T, isText ? 'fit' : 'fill');
+    const base = inset ?? { l: 0, t: 0, r: 0, b: 0 };
+    const rc = r.crop ?? base;
+    const plain = rc.l === base.l && rc.t === base.t && rc.r === base.r && rc.b === base.b;
+    if (sAnim.current) cancelAnimationFrame(sAnim.current.raf);
+    sAnim.current = {
+      idx: getState().selected, r, c0: c.clip.crop ?? { l: 0, t: 0, r: 0, b: 0 }, c1: plain ? { l: 0, t: 0, r: 0, b: 0 } : rc, plain, rc,
+      label: `${T.w < W - 0.5 && T.h < H - 0.5 ? 'Quarter' : 'Half'} · ${isText ? 'fit' : 'fill'}`, k: 0, dir: 1, t: performance.now(), raf: 0, commit: false, fix: null,
+    };
+    sAnim.current.raf = requestAnimationFrame(snapTick);
+  };
+  const unarmSnap = () => {
+    const a = sAnim.current;
+    if (!a) return;
+    cancelAnimationFrame(a.raf);
+    a.dir = -1;
+    a.t = performance.now();
+    a.raf = requestAnimationFrame(snapTick);
   };
   /** the picture goes to fill half or a quarter of the canvas (cropped to it), sliding there */
   const snapNow = (T: Rect, from: View) => {
@@ -915,7 +988,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
         }
       }
       live.current = nv;
-      engine.live = { index: getState().selected, view: nv };
+      if (!(snapT.current && sAnim.current)) engine.live = { index: getState().selected, view: nv };
       guides(sn, !!b.b, b.b && Math.abs(normAngle(nv.rot - b.view.rot)) > 0.5 ? nv.rot : null);
       lines(lineX, lineY);
       // half / quarter snapping: the finger (not the picture) held at a side or corner of the canvas
@@ -932,6 +1005,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
         const moved = z ? Math.hypot(px - z.x, py - z.y) > 14 : false;
         if (!z || z.key !== key || moved) {
           clearTimeout(zoneTimer.current);
+          if (snapT.current) unarmSnap();
           snapT.current = null;
           if (ghostEl.current) ghostEl.current.style.display = 'none';
           zone.current = { key, x: px, y: py };
@@ -939,8 +1013,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
             const T: Rect = { x: sx === 1 ? W / 2 : 0, y: sy === 1 ? H / 2 : 0, w: sx === 0 ? W : W / 2, h: sy === 0 ? H : H / 2 };
             zoneTimer.current = window.setTimeout(() => {
               snapT.current = T;
-              const g = ghostEl.current;
-              if (g) Object.assign(g.style, { display: 'block', left: `${T.x}px`, top: `${T.y}px`, width: `${T.w}px`, height: `${T.h}px` });
+              armSnap(T);
               try {
                 haptic(10);
               } catch {
