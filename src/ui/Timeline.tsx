@@ -1328,7 +1328,7 @@ export function Timeline() {
     if (!g && getState().multi.length === 0 && laneRemovable(live.current.clips, track)) {
       // an empty lane between used ones: pick the whole lane (tap it again to take it out)
       engine.pause();
-      set({ gap: { track, from: 0, to: Math.max(1, (live.current.width - padL) / pps), lane: true }, drawer: null, selected: -1, handles: false, boxMode: false });
+      set({ gap: { track, from: 0, to: Math.max(1, totalOf(live.current.clips)), lane: true }, drawer: null, selected: -1, handles: false, boxMode: false });
       return;
     }
     if (!g || getState().multi.length > 0) {

@@ -130,7 +130,7 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
           <section>
             <h3>Size</h3>
             <p class="hint num">
-              {size.w}×{size.h} (change it in the Canvas tab)
+              {size.w}×{size.h} (change it in the Project tab)
             </p>
           </section>
 
@@ -180,7 +180,7 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
               </div>
             )}
             <p class="hint num">
-              {size.w}×{size.h}, MP4
+              {s.video === false ? 'Audio only, M4A' : `${size.w}×${size.h}, MP4`}
               {longest > 0 && ` · up to about ${fmtBytes(estimateBytes(vbps, longest, withSound))}${parts.length > 1 ? ' per file' : ''}`}
             </p>
           </section>

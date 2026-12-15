@@ -363,7 +363,9 @@ export class PreviewEngine {
     return total > 0 && this.tl >= total - 1e-6 ? Math.max(0, total - 1 / Math.max(1, p.settings.fps || 30)) : this.tl;
   }
 
-    draw(): void {
+  private drawnOnce = false;
+  private seekHold = 0;
+  draw(): void {
     const ctx = this.ctx;
     const canvas = this.canvas;
     if (!ctx || !canvas) return;
@@ -373,6 +375,18 @@ export class PreviewEngine {
       queueMicrotask(() => ((this.settleQueued = false), this.settle()));
     }
     const p = this.deps.getProject();
+    // a video that is still seeking has no picture yet: keep the last drawn frame (it is redrawn on 'seeked') instead of clearing to black
+    if (!this.playing && this.drawnOnce) {
+      for (const i of activeAt(p.clips, this.vt)) {
+        const c = p.clips[i];
+        const m = c && p.media[c.mediaId];
+        if (!c || !m || m.kind !== 'video' || m.adjust) continue;
+        const pv = this.players.find((x) => x.clipId === c.id)?.video;
+        if (pv && pv.seeking && this.seekHold++ < 30) return;
+      }
+    }
+    this.seekHold = 0;
+    this.drawnOnce = true;
     ctx.fillStyle = p.settings.background || '#000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     // while an edge of a strip is trimmed, the preview shows that strip alone, at the frame the edge is on
