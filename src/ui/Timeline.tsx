@@ -1587,8 +1587,10 @@ export function Timeline() {
             {prevBtn}
             {keyBtn}
             {nextBtn}
+            <i class="tl-gap" aria-hidden="true" />
             {fitBtn}
             {splitBtn}
+            <i class="tl-gap" aria-hidden="true" />
             <button class="tl-btn" disabled={!canUndo} onClick={undo} aria-label="Undo">
               <Undo />
             </button>

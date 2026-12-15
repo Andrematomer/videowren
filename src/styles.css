@@ -3769,7 +3769,8 @@ button.tl-time.tap {
 
 /* an adjustment layer has no picture: it is striped */
 .strip-clip.adjust {
-  background: repeating-linear-gradient(135deg, #3c5d6e 0 6px, #34505f 6px 12px);
+  /* a small tile, not a gradient over the whole strip: an adjustment strip spans the timeline and, zoomed in, is tens of thousands of pixels wide (iOS crashed on it, #40) */
+  background: #34505f linear-gradient(135deg, #3c5d6e 50%, #34505f 50%) 0 0 / 17px 17px;
 }
 
 /* typing a text on the picture: a field in the units of the 120 px font, scaled to the letters on screen */
@@ -4289,4 +4290,24 @@ button.tl-time.tap {
 }
 .app.side .tabbar > .tab {
   border-radius: 22px;
+}
+
+/* spare room in the middle bar goes between its groups (play and keyframes | fit and split | undo and redo), a little each */
+.tl-bar > .tl-gap {
+  position: static;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 26px;
+  height: 0;
+  pointer-events: none;
+}
+.app.side .tl-bar > .tl-gap {
+  max-width: none;
+  max-height: 22px;
+  width: 0;
+  height: auto;
+}
+/* the tabs on the right spread out when there is room (spaced like the tabs under the timeline in the top-down layout) */
+.app.side .tabbar {
+  justify-content: space-evenly;
 }
