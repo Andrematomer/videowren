@@ -530,21 +530,32 @@ export function targets(): number[] {
   return project.clips[selected] ? [selected] : [];
 }
 
+/** how many lanes the copies of these strips move out by (the whole group by the fewest lanes that leave every copy on free ground) */
+export function duplicateShift(picked: Clip[]): number {
+  // Copies of strips that all sit below lane 0 go up to lane 0 instead of further down, so a new copy is always on top of the stack where it is seen
+  const below = picked.every((c) => c.track < 0);
+  const hit = (a: Clip, b: Clip) => a.at < clipEnd(b) - 1e-6 && b.at < clipEnd(a) - 1e-6;
+  const free = (shift: number) => picked.every((f) => !state.project.clips.some((o) => o.track === f.track + shift && hit({ ...f, track: f.track + shift }, o)));
+  let d = below ? -Math.max(...picked.map((f) => f.track)) : 1; // below: the top copy lands on lane 0
+  while (d < 400 && !free(d)) d++;
+  return d;
+}
+
+/** the strips an action started from a strip works on: the multi-selection when the strip is in it, else the strip alone */
+export function groupOf(index: number): Clip[] {
+  const c = state.project.clips[index];
+  if (!c) return [];
+  return state.multi.includes(c.id) ? state.project.clips.filter((x) => state.multi.includes(x.id)) : [c];
+}
+
 export function duplicateClip(index: number): void {
   say('Duplicate');
   const idx = state.multi.length > 0 ? targets() : [index];
   const picked = idx.map((i) => state.project.clips[i]).filter((c): c is Clip => !!c);
   if (picked.length === 0) return;
-  // the copies sit at the same time and keep their order and spacing: the whole group moves out by the fewest lanes
-  // that leave every copy on free ground. Copies of strips that all sit below lane 0 go up to lane 0 instead of further down,
-  // so a new copy is always on top of the stack where it is seen
-  const below = picked.every((c) => c.track < 0);
-  const fresh = picked.map((c) => ({ ...c, id: newId() }));
-  const hit = (a: Clip, b: Clip) => a.at < clipEnd(b) - 1e-6 && b.at < clipEnd(a) - 1e-6;
-  const free = (shift: number) => fresh.every((f) => !state.project.clips.some((o) => o.track === f.track + shift && hit({ ...f, track: f.track + shift }, o)));
-  let d = below ? -Math.max(...fresh.map((f) => f.track)) : 1; // below: the top copy lands on lane 0
-  while (d < 400 && !free(d)) d++;
-  const copies = fresh.map((f) => ({ ...f, track: f.track + d }));
+  // the copies sit at the same time and keep their order and spacing
+  const d = duplicateShift(picked);
+  const copies = picked.map((c) => ({ ...c, id: newId(), track: c.track + d }));
   edit((p) => ({ ...p, clips: [...p.clips, ...copies] }));
   const first = state.project.clips.length - copies.length;
   if (copies.length === 1) set({ selected: first });
@@ -667,9 +678,16 @@ function pickedSpan(): { at: number; dur: number } | null {
   return { at: Math.round(from * 100) / 100, dur: Math.round((to - from) * 100) / 100 };
 }
 
-function placeNew(mode: AddMode): { at: number; track: number; dur: number; replace?: string; old?: Clip } {
-  const sel = mode === 'replace' && state.multi.length === 0 ? state.project.clips[state.selected] : undefined;
-  if (sel) return { at: sel.at, track: sel.track, dur: clipDuration(sel), replace: sel.id, old: sel };
+/** the strips Replace works on: all picked strips, or the selected one */
+function replacing(): Clip[] {
+  const clips = state.project.clips;
+  if (state.multi.length > 0) return clips.filter((c) => state.multi.includes(c.id));
+  return clips[state.selected] ? [clips[state.selected]!] : [];
+}
+
+function placeNew(mode: AddMode): { at: number; track: number; dur: number; olds?: Clip[] } {
+  const olds = mode === 'replace' ? replacing() : [];
+  if (olds.length) return { at: olds[0]!.at, track: olds[0]!.track, dur: clipDuration(olds[0]!), olds };
   const dur = state.prefs.imageSeconds;
   // something picked: a new text or color covers exactly the picked strips, on a lane above everything (like an adjustment layer)
   const span = mode === 'playhead' || mode === 'time' ? pickedSpan() : null;
@@ -681,13 +699,23 @@ function placeNew(mode: AddMode): { at: number; track: number; dur: number; repl
 export async function addTextClip(mode: AddMode = 'playhead', text = 'Text'): Promise<void> {
   const st = loadTextStyle();
   const info = await textMedia(text, st);
-  const { at, track, dur, replace, old } = placeNew(mode);
-  let clip: Clip = { id: newId(), mediaId: info.id, start: 0, end: dur, speed: 1, view: { ...IDENTITY_VIEW, zoom: 0.8 }, volume: 1, keepPitch: true, at, track };
-  if (old) clip = carried(old, state.project.media[old.mediaId], info, clip);
-  const index = state.project.clips.length - (replace ? 1 : 0);
-  edit((p) => ({ ...p, media: { ...p.media, [info.id]: info }, clips: [...p.clips.filter((c) => c.id !== replace), clip] }));
-  selectClip(index);
-  set({ drawer: 'text', tool: 'text', handles: true });
+  const { at, track, dur, olds } = placeNew(mode);
+  // replacing: every replaced strip gets its own new strip at its time and lane (the same text for all)
+  const make = (old?: Clip): Clip => {
+    const c: Clip = { id: newId(), mediaId: info.id, start: 0, end: old ? clipDuration(old) : dur, speed: 1, view: { ...IDENTITY_VIEW, zoom: 0.8 }, volume: 1, keepPitch: true, at: old ? old.at : at, track: old ? old.track : track };
+    return old ? carried(old, state.project.media[old.mediaId], info, c) : c;
+  };
+  const fresh = olds?.length ? olds.map(make) : [make()];
+  const gone = new Set((olds ?? []).map((c) => c.id));
+  const index = state.project.clips.filter((c) => !gone.has(c.id)).length;
+  edit((p) => ({ ...p, media: { ...p.media, [info.id]: info }, clips: [...p.clips.filter((c) => !gone.has(c.id)), ...fresh] }));
+  if (fresh.length > 1) {
+    setMulti(fresh.map((c) => c.id));
+    set({ drawer: 'appearance', tool: 'appearance', handles: true });
+  } else {
+    selectClip(index);
+    set({ drawer: 'text', tool: 'text', handles: true });
+  }
 }
 
 /** Changes the text, color, font or outline of a text clip. The picture is drawn again; its size on the canvas stays. */
@@ -730,14 +758,19 @@ export async function addSolid(color: string, mode: AddMode = 'playhead'): Promi
   registerMedia(id, r.blob, null, { name: 'Color', bitmap: r.bitmap });
   void saveMedia(id, { blob: r.blob, name: 'Color', thumb: null });
   const info: MediaInfo = { id, name: 'Color', duration: IMAGE_MAX_SECONDS, width: r.width, height: r.height, hasAudio: false, kind: 'image', solid: color };
-  const { at, track, dur, replace, old } = placeNew(mode);
+  const { at, track, dur, olds } = placeNew(mode);
   const out = outputSize(state.project);
-  let clip: Clip = { id: newId(), mediaId: id, start: 0, end: dur, speed: 1, view: { ...IDENTITY_VIEW, zoom: fillZoom(r.width, r.height, 0, out.w, out.h) }, volume: 1, keepPitch: true, at, track };
-  if (old) clip = carried(old, state.project.media[old.mediaId], info, clip);
-  const index = state.project.clips.length - (replace ? 1 : 0);
-  edit((p) => ({ ...p, media: { ...p.media, [id]: info }, clips: [...p.clips.filter((c) => c.id !== replace), clip] }));
-  selectClip(index);
-  set({ drawer: 'color', tool: 'color' });
+  const make = (old?: Clip): Clip => {
+    const c: Clip = { id: newId(), mediaId: id, start: 0, end: old ? clipDuration(old) : dur, speed: 1, view: { ...IDENTITY_VIEW, zoom: fillZoom(r.width, r.height, 0, out.w, out.h) }, volume: 1, keepPitch: true, at: old ? old.at : at, track: old ? old.track : track };
+    return old ? carried(old, state.project.media[old.mediaId], info, c) : c;
+  };
+  const fresh = olds?.length ? olds.map(make) : [make()];
+  const gone = new Set((olds ?? []).map((c) => c.id));
+  const index = state.project.clips.filter((c) => !gone.has(c.id)).length;
+  edit((p) => ({ ...p, media: { ...p.media, [id]: info }, clips: [...p.clips.filter((c) => !gone.has(c.id)), ...fresh] }));
+  if (fresh.length > 1) setMulti(fresh.map((c) => c.id));
+  else selectClip(index);
+  set({ drawer: 'color', tool: 'color', handles: true });
 }
 
 /**
@@ -901,7 +934,8 @@ export function discardPrepared(files: File[]): void {
 export async function importFiles(files: File[], mode: AddMode = 'end', opts: { track?: number; at?: number; stack?: boolean } = {}): Promise<void> {
   if (files.length === 0) return;
   // replacing: the first file takes the place of the selected strip
-  const replaced = mode === 'replace' && state.multi.length === 0 ? state.project.clips[state.selected] : undefined;
+  const olds = mode === 'replace' ? replacing() : [];
+  const replaced = olds[0];
   if (mode === 'replace') files = files.slice(0, 1);
   const added: Clip[] = [];
   // dropped at a place on a lane (opts.at): like 'on current time' but starting there, on that lane
@@ -955,8 +989,10 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
         // after the last strip of the whole timeline
         at = totalOf([...state.project.clips, ...added]);
       }
-      const fresh: Clip = { id: newId(), mediaId: id, start: 0, end: replaced && !audio ? Math.min(end, image && replaced.speed ? (replaced.end - replaced.start) / replaced.speed : replaced.end - replaced.start) : end, speed: 1, view: { ...IDENTITY_VIEW }, volume: 1, keepPitch: true, at, track };
-      added.push(replaced ? carried(replaced, state.project.media[replaced.mediaId], info, fresh) : fresh);
+      const freshFor = (old?: Clip): Clip => ({ id: newId(), mediaId: id, start: 0, end: old && !audio ? Math.min(end, image && old.speed ? (old.end - old.start) / old.speed : old.end - old.start) : end, speed: 1, view: { ...IDENTITY_VIEW }, volume: 1, keepPitch: true, at: old ? old.at : at, track: old ? old.track : track });
+      // replacing: the one new source takes the place of every picked strip, each keeping its own look, time and lane
+      if (olds.length > 0) for (const old of olds) added.push(carried(old, state.project.media[old.mediaId], info, freshFor(old)));
+      else added.push(freshFor());
       void saveMedia(id, { blob: file, name: file.name, thumb });
       queueProxy(id, info, bootPrefs.previewLong, bootPrefs.previewFps);
     } catch (e) {
@@ -995,18 +1031,18 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
       for (const c of group) c.track = t;
     }
   }
-  const firstNew = state.project.clips.length - (replaced ? 1 : 0);
+  const firstNew = state.project.clips.length - olds.length;
   const first = state.project.clips.length === 0 && !canvasChosen ? (added.map((c) => media[c.mediaId]!).find((m) => m.kind !== 'audio') ?? null) : null;
   edit((p) => ({
     ...p,
-    clips: [...p.clips.filter((c) => c.id !== replaced?.id), ...added],
+    clips: [...p.clips.filter((c) => !olds.some((o) => o.id === c.id)), ...added],
     media: { ...p.media, ...media },
     name: first ? first.name : p.name || media[added[0]!.mediaId]!.name,
     // a new project starts with the canvas shape that suits its first picture
     settings: first ? { ...p.settings, aspect: nearestAspect(first.width, first.height) } : p.settings,
   }));
   // several files in one go are picked together, so they can be moved or changed as one
-  if (added.length > 1 && !replaced) setMulti(added.map((c) => c.id));
+  if (added.length > 1) setMulti(added.map((c) => c.id));
   else selectClip(firstNew);
   added.forEach((c) => ensureWave(c.mediaId));
   void requestPersistence();
@@ -1202,6 +1238,28 @@ export function resetTransform(index: number): void {
   const out = outputSize(state.project);
   const zoom = m.solid !== undefined ? fillZoom(m.width, m.height, 0, out.w, out.h) : m.text !== undefined ? 0.8 : 1;
   updateClip(index, { view: { ...IDENTITY_VIEW, zoom }, crop: undefined });
+}
+
+/**
+ * Back to just imported: the picture settings, look, effects, sound settings and every animation are cleared, one strip at a time.
+ * Where the strip sits and how much of it plays (position, lane, trim, speed) stays, so nothing around it has to move.
+ */
+export function resetClips(indices: number[]): void {
+  const ids = new Set(indices.map((i) => state.project.clips[i]?.id).filter((id): id is string => !!id));
+  if (ids.size === 0) return;
+  const out = outputSize(state.project);
+  edit((p) => ({
+    ...p,
+    clips: p.clips.map((c) => {
+      const m = p.media[c.mediaId];
+      if (!ids.has(c.id) || !m) return c;
+      const zoom = m.solid !== undefined ? fillZoom(m.width, m.height, 0, out.w, out.h) : m.text !== undefined ? 0.8 : 1;
+      const { opacity: _o, grade: _g, fx: _f, afx: _a, crop: _c, keys: _k, ...rest } = c;
+      void _o, void _g, void _f, void _a, void _c, void _k;
+      return { ...rest, view: { ...IDENTITY_VIEW, zoom }, volume: 1, keepPitch: true };
+    }),
+  }));
+  say('Reset');
 }
 
 // ---------- waveforms ----------

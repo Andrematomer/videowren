@@ -4204,36 +4204,31 @@ button.tl-time.tap {
 }
 
 
-/* ---- carrying a strip: the middle bar grows into four places to let go of it ---- */
-.app.carry-strip .tl-bar {
-  max-height: 110px;
-}
+/* ---- carrying a strip: the middle bar turns into four places to let go of it (icons only; the name follows the finger) ---- */
 .drop-menu {
   flex: 1;
   min-width: 0;
   display: flex;
-  gap: 8px;
+  gap: 10px;
+  justify-content: center;
   align-items: stretch;
-  height: 72px;
+  height: 44px;
 }
 .drop-opt {
   flex: 1 1 0;
   min-width: 0;
+  max-width: 104px;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--raised);
   color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
   transition: transform 0.12s ease, background 0.12s ease;
 }
 .drop-opt svg {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
 }
 .drop-opt.on {
   background: var(--accent);
@@ -4247,28 +4242,65 @@ button.tl-time.tap {
   background: #e5484d;
   color: #fff;
 }
+/* the same four places in the Left-right layout: the same size as the other buttons of the bar, in a column centred between top and bottom */
 .app.side .drop-menu {
+  flex: 1 1 auto;
   flex-direction: column;
-  height: auto;
+  justify-content: center;
+  align-items: center;
+  height: 100%;
   width: 100%;
   gap: 6px;
 }
 .app.side .drop-opt {
-  /* the same four places as in the top-down layout: icon and name, in a column that fits the middle bar */
-  flex: 0 0 auto;
-  width: 100%;
-  height: 64px;
-  border-radius: 20px;
-  align-self: center;
-  gap: 3px;
-  font-size: 10px;
-}
-.app.side .drop-opt svg {
-  width: 22px;
-  height: 22px;
+  flex: 0 1 44px;
+  width: 44px;
+  max-width: none;
+  min-height: 28px;
 }
 .app.side .drop-opt.on {
-  transform: scale(1.06);
+  transform: scale(1.08);
+}
+/* a carried strip outside the lanes: a free card on top of everything that follows the finger */
+.strip-clip.carry-card {
+  position: fixed;
+  z-index: 120;
+  margin: 0;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0.94;
+  transform-origin: 50% 50%;
+  transition: width 0.12s ease, transform 0.2s ease, opacity 0.15s ease;
+}
+.carry-card .strip-thumb {
+  border-radius: inherit;
+}
+.carry-card.glide,
+.carry-card.home {
+  transition: left 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.24s ease, height 0.24s ease, transform 0.2s ease, opacity 0.15s ease;
+}
+.carry-card.vanish {
+  transform: scale(0);
+}
+.carry-card.copy {
+  z-index: 119;
+  opacity: 0.85;
+  box-shadow: 0 0 0 2px var(--accent);
+  animation: copy-in 0.24s ease both;
+}
+@keyframes copy-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 0.85;
+  }
+}
+.carry-card .tray-count {
+  right: -8px;
+  top: -8px;
 }
 
 /* capsule shapes for segmented controls and buttons (the shape only, after the iOS look) */

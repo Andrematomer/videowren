@@ -6,7 +6,7 @@ import { thumbUrl } from '../media.ts';
 import { hold, release as releaseHud, say } from '../hud.ts';
 import { SIDE_BAR, SIDE_TABS, useSide } from '../layout.ts';
 import { cancelExport } from '../exportRun.ts';
-import { copyClips, hasCopied, pasteCopied, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, getState, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetTransform, stackClips, selectClip, selectionHere, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXfPicked, undo, updateClip, useStore } from '../store.ts';
+import { copyClips, hasCopied, pasteCopied, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, duplicateShift, getState, groupOf, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetClips, stackClips, selectClip, selectionHere, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXfPicked, undo, updateClip, useStore } from '../store.ts';
 import { KEY_LABEL, allKeyTimes, animatedRows, hasKeyAt, hasKeys, rowTimes, sameKey, srcTime, tlTime } from '../keys.ts';
 import { PEAKS_PER_SEC } from '../wave.ts';
 import { MIN_CLIP, activeAt, optimizeLanes, clipDuration, clipEnd, fmtTime, fmtTimecode, gapAt, laneRemovable, stackTracks, totalOf } from '../timeline.ts';
@@ -28,6 +28,17 @@ const KROW = 0.5;
 /** a row of keyframes is always this high, whatever the strip height of the settings is (the labels in it have to stay readable) */
 const KH = Math.round(ROW0 * KROW);
 const GAP = 4;
+/** a strip carried outside the lanes: a free card at a place on screen */
+interface CarryCard {
+  id: string;
+  mediaId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  lead: boolean;
+}
+const DROP_LABEL: Record<string, string> = { replace: 'Replace', delete: 'Delete', duplicate: 'Duplicate', reset: 'Reset' };
 const RULER = 22;
 const SNAP_PX = 8;
 const MIN_PPS = 0.5; // about ten minutes across a phone screen
@@ -148,7 +159,7 @@ export function Timeline() {
   const slipTimer = useRef(0);
   const [viewW, setViewW] = useState(360);
   const scroller = useRef<HTMLDivElement>(null);
-  const st = useRef<{ id: number; i: number; x0: number; y0: number; x: number; y: number; at0: number; track0: number; scroll0: number; scrollTop0: number; timer: number; active: boolean; raf: number; grab?: number; edge?: 'top' | 'bottom' | null; edgeAt?: number; stage?: boolean; pvAt?: number; opt?: string | null } | null>(null);
+  const st = useRef<{ id: number; i: number; x0: number; y0: number; x: number; y: number; at0: number; track0: number; scroll0: number; scrollTop0: number; timer: number; active: boolean; raf: number; grab?: number; edge?: 'top' | 'bottom' | null; edgeAt?: number; stage?: boolean; pvAt?: number; opt?: string | null; toast?: string } | null>(null);
   const swallow = useRef(false);
 
   const prefRow = useStore((s) => s.prefs.rowScale);
@@ -886,6 +897,13 @@ export function Timeline() {
   const [fly, setFly] = useState<{ x: number; y: number } | null>(null);
   /** the place in the middle bar the carried strip is over (replace, delete, duplicate, reset) */
   const [dropOpt, setDropOpt] = useState<string | null>(null);
+  /**
+   * The strips carried over the middle bar (outside the lanes): they follow the finger as free cards. Over Replace, Reset or Duplicate they glide back to where
+   * they were picked up (Duplicate also shows its copies on the lane they would land on), over Delete they shrink away. Moving off again hands them back to the finger.
+   * Written by frame() on every tick, which also redraws, so a plain ref is enough.
+   */
+  const cards = useRef<{ mode: 'follow' | 'home' | 'vanish'; list: CarryCard[]; copies: CarryCard[]; glide: boolean } | null>(null);
+  const glideUntil = useRef(0);
   const frame = () => {
     const s = st.current;
     const el = scroller.current;
@@ -954,14 +972,56 @@ export function Timeline() {
       }
     }
     moveTick.current(sn.guide);
-    setMove({ index: s.i, at, track, top, guide: sn.guide });
     // carried up over the preview: it would go to the yellow line on a layer of its own (the same outline as a card from the Import tab)
-    const onStage = s.y < r.top - 4 && !!whereAt(s.x, s.y).stage;
+    const onStage = (side || s.y < r.top - 4) && !!whereAt(s.x, s.y).stage;
+    // over the middle bar (or anywhere else outside the lanes and the preview): the strips are free cards that follow the finger
+    const floating = above && !onStage;
+    if (floating) {
+      const key = s.opt ?? null;
+      const mode = key === 'delete' ? 'vanish' : key === 'reset' || key === 'replace' || key === 'duplicate' ? 'home' : 'follow';
+      const T = live.current.tops;
+      const group = carriedIds().map((id) => cs.find((c) => c.id === id)).filter((c): c is Clip => !!c);
+      const rowY = (track: number): number => {
+        const row = ln.indexOf(track);
+        if (row >= 0) return r.top - el.scrollTop + (T[row] ?? RULER);
+        // a lane that does not exist yet: where it would be, in line with the others
+        const step = ROW + GAP;
+        return row < 0 && track > ln[0]! ? r.top - el.scrollTop + (T[0] ?? RULER) - (track - ln[0]!) * step : r.top - el.scrollTop + (T[T.length - 1] ?? RULER) + (ln[ln.length - 1]! - track) * step;
+      };
+      const homeOf = (c: Clip, track = c.track): CarryCard => {
+        const w0 = clipDuration(c) * k;
+        const x0 = r.left + live.current.padL + c.at * k - el.scrollLeft;
+        const x1 = Math.max(x0, r.left);
+        const x2 = Math.min(x0 + w0, r.right);
+        const w = Math.max(28, x2 - x1);
+        return { id: c.id, mediaId: c.mediaId, x: Math.min(x1, r.right - w), y: Math.max(r.top + RULER - ROW + 8, Math.min(r.bottom - 8, rowY(track))), w, h: ROW, lead: c.id === clip.id };
+      };
+      const lead = group.find((c) => c.id === clip.id) ?? clip;
+      // while it follows the finger over the bar the card is smaller than the lane, so the buttons under it stay readable
+      const wf = Math.max(56, Math.min(110, clipDuration(lead) * k));
+      const hf = Math.min(ROW, 38);
+      const here = { x: s.x - wf / 2, y: s.y - (s.grab ?? 0.5) * hf };
+      const list = (group.length ? group : [clip]).map((c) => (mode === 'home' ? homeOf(c) : { id: c.id, mediaId: c.mediaId, ...here, w: wf, h: hf, lead: c.id === clip.id }));
+      const d = key === 'duplicate' ? duplicateShift(group.length ? group : [clip]) : 0;
+      const copies = key === 'duplicate' ? (group.length ? group : [clip]).map((c) => homeOf(c, c.track + d)) : [];
+      if ((cards.current?.mode ?? 'follow') !== mode) glideUntil.current = now + 260;
+      cards.current = { mode, list, copies, glide: now < glideUntil.current };
+    } else cards.current = null;
+    setMove({ index: s.i, at, track, top, guide: sn.guide });
     if (onStage !== !!s.stage) {
       s.stage = onStage;
       if (!onStage) showDropPreview(null);
       setFly(onStage ? { x: s.x, y: s.y } : null);
     } else if (onStage) setFly({ x: s.x, y: s.y });
+    {
+      // the name of what the strip is over follows the finger
+      const label = onStage ? 'At the yellow line' : s.opt ? DROP_LABEL[s.opt] : '';
+      if ((label || '') !== (s.toast ?? '')) {
+        s.toast = label;
+        if (label) hold(label);
+        else releaseHud();
+      }
+    }
     if (onStage && now - (s.pvAt ?? 0) > 90) {
       s.pvAt = now;
       const group = carriedIds().map((id) => live.current.clips.find((c) => c.id === id)).filter((c): c is Clip => !!c);
@@ -985,6 +1045,8 @@ export function Timeline() {
       set({ carrying: false });
       setFly(null);
       setDropOpt(null);
+      cards.current = null;
+      releaseHud();
       if (onStage) {
         showDropPreview(null);
         if (commit) {
@@ -1006,8 +1068,8 @@ export function Timeline() {
         engine.pause();
         if (opt === 'delete') deleteClip(s.i);
         else if (opt === 'duplicate') duplicateClip(s.i);
-        else if (opt === 'reset') (resetTransform(s.i), say('Reset'));
-        else if (opt === 'replace') set({ drawer: 'replace', tool: 'replace' });
+        else if (opt === 'reset') resetClips(carriedIds(s.i).map((id) => live.current.clips.findIndex((c) => c.id === id)).filter((x) => x >= 0));
+        else if (opt === 'replace') set({ drawer: 'replace', tool: 'replace', handles: true });
       }
     }
   };
@@ -1570,20 +1632,18 @@ export function Timeline() {
         {exporting ? (
           <ExportNote />
         ) : carrying === 'strip' ? (
-          <div class="drop-menu" aria-hidden="true">
+          <div class="drop-menu" role="presentation">
             {([
               ['replace', 'Replace', <ReplaceIcon />, false],
               ['delete', 'Delete', <Trash />, true],
               ['duplicate', 'Duplicate', <Copy />, false],
               ['reset', 'Reset', <RotateL />, false],
             ] as [string, string, preact.JSX.Element, boolean][]).map(([key, label, icon, danger]) => {
-              const lead = clips[selected];
-              const lm = lead && media[lead.mediaId];
-              const off = (key === 'replace' || key === 'reset') && (multi.length > 1 || !lm || !!lm.adjust || (key === 'reset' && lm.text !== undefined));
+              // Replace and Reset work on every picked strip; only a strip with no picture of its own (an adjustment layer) has nothing to replace
+              const off = key === 'replace' && groupOf(selected).some((c) => !media[c.mediaId] || !!media[c.mediaId]!.adjust);
               return (
-                <div key={key} data-drop={key} class={`drop-opt ${danger ? 'danger' : ''} ${dropOpt === key ? 'on' : ''} ${off ? 'off' : ''}`}>
+                <div key={key} data-drop={key} title={label} class={`drop-opt ${danger ? 'danger' : ''} ${dropOpt === key ? 'on' : ''} ${off ? 'off' : ''}`}>
                   {icon}
-                  <span>{label}</span>
                 </div>
               );
             })}
@@ -1628,6 +1688,34 @@ export function Timeline() {
               );
             })()}
           </div>,
+          document.body,
+        )}
+      {cards.current &&
+        createPortal(
+          <>
+            {cards.current.list.map((c) => {
+              const url = thumbUrl(c.mediaId);
+              const n = cards.current!.list.length;
+              const m = media[c.mediaId];
+              const hidden = cards.current!.mode !== 'home' && !c.lead;
+              return (
+                <div
+                  key={c.id}
+                  class={`strip-clip lifted carry-card ${cards.current!.mode} ${cards.current!.glide ? 'glide' : ''} ${m?.kind === 'audio' ? 'audio' : ''}`}
+                  style={{ left: `${c.x}px`, top: `${c.y}px`, width: `${c.w}px`, height: `${c.h}px`, opacity: hidden ? 0 : undefined }}
+                  aria-hidden="true"
+                >
+                  {url && <span class="strip-thumb" style={{ backgroundImage: `url("${url}")` }} />}
+                  {c.lead && n > 1 && cards.current!.mode === 'follow' && <span class="tray-count num">{n}</span>}
+                </div>
+              );
+            })}
+            {cards.current.copies.map((c) => (
+              <div key={`copy-${c.id}`} class="strip-clip carry-card copy" style={{ left: `${c.x}px`, top: `${c.y}px`, width: `${c.w}px`, height: `${c.h}px` }} aria-hidden="true">
+                {thumbUrl(c.mediaId) && <span class="strip-thumb" style={{ backgroundImage: `url("${thumbUrl(c.mediaId)}")` }} />}
+              </div>
+            ))}
+          </>,
           document.body,
         )}
       <div class="tl-wrap">
@@ -1714,7 +1802,7 @@ export function Timeline() {
                   key={c.id}
                   role="option"
                   aria-selected={on}
-                  class={`strip-clip ${on ? 'on' : ''} ${inMulti ? 'multi' : ''} ${moving ? 'lifted' : ''} ${moving && fly ? 'flown' : ''} ${audio ? 'audio' : ''} ${m?.text ? 'texty' : ''} ${m?.solid ? 'solid' : ''} ${m?.adjust ? 'adjust' : ''} ${baking !== undefined ? 'baking' : ''} ${p !== undefined ? 'generating' : ''} ${on && handles && multi.length === 0 ? 'edit' : ''} ${slippable(m) ? 'vid' : ''} ${snapAt != null && Math.abs(c.at - snapAt) < 0.02 ? 'snap-l' : ''} ${snapAt != null && Math.abs(c.at + clipDuration(c) - snapAt) < 0.02 ? 'snap-r' : ''}`}
+                  class={`strip-clip ${on ? 'on' : ''} ${inMulti ? 'multi' : ''} ${moving ? 'lifted' : ''} ${moving && (fly || cards.current) ? 'flown' : ''} ${audio ? 'audio' : ''} ${m?.text ? 'texty' : ''} ${m?.solid ? 'solid' : ''} ${m?.adjust ? 'adjust' : ''} ${baking !== undefined ? 'baking' : ''} ${p !== undefined ? 'generating' : ''} ${on && handles && multi.length === 0 ? 'edit' : ''} ${slippable(m) ? 'vid' : ''} ${snapAt != null && Math.abs(c.at - snapAt) < 0.02 ? 'snap-l' : ''} ${snapAt != null && Math.abs(c.at + clipDuration(c) - snapAt) < 0.02 ? 'snap-r' : ''}`}
                   style={{ left: `${padL + at * pps}px`, top: `${top}px`, width: `${w}px`, height: `${moving ? ROW : kfMode && rows.length > 1 ? laneH[row] : units[row]! < 1 ? laneH[row] : ROW}px`, ...(m?.solid ? { background: m.solid } : {}) }}
                   onPointerDown={down(i)}
                   onPointerMove={onMove}

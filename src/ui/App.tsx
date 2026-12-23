@@ -1,5 +1,5 @@
 import { blockOtherFingers } from './block.ts';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { engine } from '../engine.ts';
 import { canPromptInstall, isAndroid, isIOS, isMobile, isStandalone, onInstallChange, promptInstall } from '../install.ts';
 import { activeAt } from '../timeline.ts';
@@ -285,10 +285,16 @@ export function App() {
     if (!micOnNow) return;
     return blockOtherFingers((el) => !!el.closest('.tl-bar .play, .tl-bar .tl-btn.mode'));
   }, [micOnNow]);
-  // carrying something (a pile from the Add tab, or strips of the timeline): the bars under the preview go away and the timeline takes their room, with the
-  // preview shrunk to a fifth of the height the two share (1:4). Let go: everything comes back to the person's own height
+  // carrying something (a pile from the Add tab, or strips of the timeline): the bars under the preview go away and the timeline takes their room.
+  // Let go: everything comes back to the person's own height
   const carrying = useStore((s) => s.carrying);
   const wasCarrying = useRef(false);
+  // the height of the bars while nothing is carried (by the time the carry starts, the new layout is already measured)
+  const barsSeen = useRef({ tabs: 0, bars: 0 });
+  useLayoutEffect(() => {
+    if (carrying) return;
+    barsSeen.current = { tabs: (document.querySelector('.tabbar') as HTMLElement | null)?.offsetHeight ?? 0, bars: (document.querySelector('.tl-bar') as HTMLElement | null)?.offsetHeight ?? 0 };
+  });
   useEffect(() => {
     if (carrying) {
       if (!wasCarrying.current) {
@@ -298,11 +304,14 @@ export function App() {
         if (!app || !stage || app.classList.contains('side')) return; // side by side: the panes stay as they are
         const cs = getComputedStyle(stage);
         const cur = parseFloat(getComputedStyle(app).getPropertyValue('--tl-h')) || 200;
-        const bars = (document.querySelector('.tl-bar') as HTMLElement | null)?.offsetHeight ?? 0;
-        const tabs = (document.querySelector('.tabbar') as HTMLElement | null)?.offsetHeight ?? 0;
-        // the room the preview and the timeline share once the bars are gone
-        const room = stage.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) + cur + bars + tabs;
-        window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: Math.round((room * 4) / 5), anim: true } })); // the panes slide (the timeline is animated, not redrawn)
+        const { bars, tabs } = barsSeen.current;
+        // the bars that go away give their room to the timeline, so the preview keeps its size. The timeline never grows past what the handle itself allows
+        // (the preview keeps a fifth of the room the two share). The middle bar stays while strips are carried: it holds the four places to let go over
+        const barNow = (document.querySelector('.tl-bar') as HTMLElement | null)?.offsetHeight ?? 0;
+        const gone = tabs + (carrying === 'strip' ? Math.max(0, bars - barNow) : bars);
+        const share = stage.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) + cur;
+        const most = Math.max(cur, Math.round((share * 4) / 5));
+        window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: Math.min(most, Math.round(cur + gone)), anim: true } })); // the panes slide (the timeline is animated, not redrawn)
       }
     } else if (wasCarrying.current) {
       wasCarrying.current = false;
