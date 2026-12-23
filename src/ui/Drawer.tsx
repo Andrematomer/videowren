@@ -11,7 +11,7 @@ import type { KeyName } from '../types.ts';
 import { LevelBar } from './LevelBar.tsx';
 import { micLevel } from '../recorder.ts';
 import { ReplacePanel } from './ImportSheet.tsx';
-import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, OutlineIcon, DiamondIcon, SquarePlus } from './icons.tsx';
+import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, FontIcon, OutlineIcon, DiamondIcon, SquarePlus } from './icons.tsx';
 import { Slider } from './Slider.tsx';
 import { useSwap } from './swap.ts';
 
@@ -24,7 +24,8 @@ interface TabDef {
 }
 const TABS: TabDef[] = [
   { key: 'replace', name: 'Replace', icon: () => <ReplaceIcon /> },
-  { key: 'font', name: 'Font', icon: TextIcon },
+  { key: 'text', name: 'Text', icon: TextIcon },
+  { key: 'font', name: 'Font', icon: FontIcon },
   { key: 'color', name: 'Color', icon: () => <PaintBucket /> },
   { key: 'outline', name: 'Outline', icon: OutlineIcon },
   { key: 'appearance', name: 'Appearance', icon: () => <PaintBucket /> },
@@ -41,7 +42,7 @@ export function tabsFor(m: MediaInfo | undefined): Tool[] {
   return ['replace', ...tabsOf(m)];
 }
 function tabsOf(m: MediaInfo): Tool[] {
-  if (m.text !== undefined) return ['font', 'appearance', 'look', 'effects'];
+  if (m.text !== undefined) return ['text', 'font', 'appearance', 'look', 'effects'];
   if (m.solid !== undefined) return ['color', 'look', 'effects'];
   if (m.kind === 'image') return ['look', 'effects'];
   if (m.kind === 'audio') return ['speed', 'audio'];
@@ -68,7 +69,7 @@ export function TabBar() {
   const handles = useStore((s) => s.handles);
   // the clip's own tabs belong to edit mode; in select mode the tools of the project are offered
   const picked = !handles ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
-  const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !(k === 'font' && picked.length > 1) && k !== 'replace');
+  const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !((k === 'font' || k === 'text') && picked.length > 1) && k !== 'replace');
   const sig = picked.length === 0 ? 'project' : tabs.join() || 'none';
   const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig);
   const openSheet = (name: 'import' | 'help' | 'canvas' | 'settings' | 'export') => () => set({ sheet: sheet === name ? 'none' : name, drawer: null });
@@ -152,6 +153,45 @@ function ColorRow({ value, onPick, label, title }: { value: string; onPick: (c: 
 }
 
 export { ColorRow };
+
+/** The text of a text strip, typed here (typing on the picture itself fought with iOS's own caret and selection gestures) */
+function TextField({ index, value }: { index: number; value: string }) {
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const timer = useRef(0);
+  const [v, setV] = useState(value);
+  // undo, redo or another tab changed the text from outside
+  useEffect(() => {
+    if (document.activeElement !== ta.current) setV(value);
+  }, [value]);
+  // a fresh "Text" is ready to be typed over (the phone only opens the keyboard for a tap, so there the field is just selected)
+  useEffect(() => {
+    const el = ta.current;
+    if (!el || value !== 'Text') return;
+    el.focus({ preventScroll: true });
+    el.select();
+  }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <section>
+      <textarea
+        ref={ta}
+        class="text-field"
+        value={v}
+        rows={3}
+        spellcheck={false}
+        autocapitalize="sentences"
+        aria-label="Text"
+        onInput={(e) => {
+          const t = (e.currentTarget as HTMLTextAreaElement).value;
+          setV(t);
+          clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => void editText(index, { text: t.trim() ? t : ' ' }), 90);
+        }}
+      />
+      <p class="hint">Type here. A new line makes a new row of text.</p>
+    </section>
+  );
+}
 
 /** The panel of the open tab. It sits over the timeline instead of pushing the rest of the screen up. */
 export function Drawer() {
@@ -280,6 +320,15 @@ export function Drawer() {
     );
   };
 
+  const outlineRow = row('Thickness', `${outlineWidth}`, () => each((i) => void editText(i, { width: 14 })), <Slider label="Outline thickness" value={outlineWidth} min={0} max={40} step={1} fineStep={0.5} valueText={`${outlineWidth}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => {
+              const w = Math.round(v);
+              const my = ++owSeq.current;
+              setOw(w);
+              void Promise.all(
+                (targets().length > 1 ? targets() : [index]).map((i) => editText(i, { width: w })),
+              ).then(() => owSeq.current === my && setOw(null));
+            }} />, undefined, outlineWidth !== 14);
+
   return (
     <>
       <div class={`drawer ${leaving ? 'out' : ''}`} role="region" aria-label={`${tab} options`}>
@@ -290,6 +339,8 @@ export function Drawer() {
             ×
           </button>
         </div>
+
+        {tab === 'text' && <TextField key={clip.id} index={index} value={media.text ?? ''} />}
 
         {tab === 'font' && (
           <section>
@@ -303,7 +354,7 @@ export function Drawer() {
           </section>
         )}
 
-        {(tab === 'color' || tab === 'appearance') && (
+        {tab === 'color' && (
           <section>
             {media.solid !== undefined ? (
               <ColorRow label="Color" value={media.solid} onPick={(c) => each((i) => void setSolidColor(i, c))} />
@@ -313,16 +364,19 @@ export function Drawer() {
           </section>
         )}
 
-        {(tab === 'outline' || tab === 'appearance') && (
+        {tab === 'appearance' && (
           <section>
-            {row('Thickness', `${outlineWidth}`, () => each((i) => void editText(i, { width: 14 })), <Slider label="Outline thickness" value={outlineWidth} min={0} max={40} step={1} fineStep={0.5} valueText={`${outlineWidth}`} toast={(v) => `${Math.round(v * 10) / 10}`} onChange={(v) => {
-              const w = Math.round(v);
-              const my = ++owSeq.current;
-              setOw(w);
-              void Promise.all(
-                (targets().length > 1 ? targets() : [index]).map((i) => editText(i, { width: w })),
-              ).then(() => owSeq.current === my && setOw(null));
-            }} />, undefined, outlineWidth !== 14)}
+            <div class="color-pair">
+              <ColorRow title="Fill" label="Fill color" value={textColor} onPick={(c) => each((i) => void editText(i, { color: c }))} />
+              <ColorRow title="Outline" label="Outline color" value={outlineColor} onPick={(c) => each((i) => void editText(i, { outline: c }))} />
+            </div>
+            {outlineRow}
+          </section>
+        )}
+
+        {tab === 'outline' && (
+          <section>
+            {outlineRow}
             <ColorRow label="Outline color" value={outlineColor} onPick={(c) => each((i) => void editText(i, { outline: c }))} />
           </section>
         )}

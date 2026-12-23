@@ -7,7 +7,7 @@ import { setAwakeMode } from './wake.ts';
 import { computePeaks } from './wave.ts';
 import { onProxyProgress, onProxyWork, queueProxy, setProxyOrder } from './proxy.ts';
 import { clearSaved, loadSaved, requestPersistence, saveMedia, saveProject } from './persist.ts';
-import { applyPatch, resolveClip, sameKey, splitKeys, srcTime, toggleValueKey, toggleXfKey, clean as cleanKeys } from './keys.ts';
+import { applyPatch, hasKeyAt, resolveClip, sameKey, splitKeys, srcTime, toggleValueKey, toggleXfKey, clean as cleanKeys } from './keys.ts';
 import { activeAt, clipDuration, clipEnd, endOfTrack, overwriteOverlaps, freeTrack, laneRemovable, optimizeLanes, removeLane as removeLaneFrom, resolveOverlaps, settleAt, MAX_SPEED, MIN_CLIP, MIN_SPEED, removeGap as removeGapFrom, stackTracks, totalOf, type Gap } from './timeline.ts';
 import { NO_FX } from './layers.ts';
 import { DEFAULT_SETTINGS, emptyProject, type Clip, type Fx, type ExportSettings, type MediaInfo, type Project, type View } from './types.ts';
@@ -356,6 +356,19 @@ export function toggleXf(index: number): void {
   edit((p) => ({ ...p, clips: p.clips.map((x, i) => (i === index ? toggleXfKey(x, t, eps) : x)) }));
 }
 
+/** like toggleXf for every picked strip under the yellow line: when all of them have a key there they lose it, otherwise those without one get it */
+export function toggleXfPicked(): void {
+  const ids = state.multi.length > 0 ? state.multi : [state.project.clips[state.selected]?.id];
+  const ph = state.playhead;
+  const fps = state.project.settings.fps;
+  const cs = state.project.clips.filter((c) => ids.includes(c.id) && insideClip(c, ph));
+  if (cs.length === 0) return;
+  const has = (c: Clip) => hasKeyAt(c.keys?.xf, srcTime(c, ph), sameKey(c, fps));
+  const allOn = cs.every(has);
+  const touch = new Set(cs.filter((c) => has(c) === allOn).map((c) => c.id));
+  edit((p) => ({ ...p, clips: p.clips.map((x) => (touch.has(x.id) ? toggleXfKey(x, srcTime(x, ph), sameKey(x, fps)) : x)) }));
+}
+
 /** adds a key for one value at the yellow line (the value it has there), or removes the key that is there */
 export function toggleValue(index: number, name: import('./types.ts').KeyName): void {
   const c = state.project.clips[index];
@@ -659,7 +672,7 @@ function placeNew(mode: AddMode): { at: number; track: number; dur: number; repl
   if (sel) return { at: sel.at, track: sel.track, dur: clipDuration(sel), replace: sel.id, old: sel };
   const dur = state.prefs.imageSeconds;
   // something picked: a new text or color covers exactly the picked strips, on a lane above everything (like an adjustment layer)
-  const span = mode === 'playhead' ? pickedSpan() : null;
+  const span = mode === 'playhead' || mode === 'time' ? pickedSpan() : null;
   if (span) return { at: span.at, track: state.project.clips.reduce((m, c) => Math.max(m, c.track), 0) + 1, dur: span.dur };
   if (mode === 'end') return { at: totalOf(state.project.clips), track: 0, dur };
   return { at: state.playhead, track: freeTrack(state.project.clips, state.playhead, dur, 0), dur };
@@ -674,7 +687,7 @@ export async function addTextClip(mode: AddMode = 'playhead', text = 'Text'): Pr
   const index = state.project.clips.length - (replace ? 1 : 0);
   edit((p) => ({ ...p, media: { ...p.media, [info.id]: info }, clips: [...p.clips.filter((c) => c.id !== replace), clip] }));
   selectClip(index);
-  set({ drawer: null, handles: true });
+  set({ drawer: 'text', tool: 'text', handles: true });
 }
 
 /** Changes the text, color, font or outline of a text clip. The picture is drawn again; its size on the canvas stays. */
@@ -898,6 +911,7 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
   const media: Project['media'] = {};
   let failed = 0;
   let lastError = '';
+  let covering = false; // one picture over the picked strips: its lane is already chosen
   for (let i = 0; i < files.length; i++) {
     const file = files[i]!;
     const image = isImageFile(file);
@@ -918,9 +932,10 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
       if (replaced) {
         at = replaced.at;
         track = replaced.track;
-      } else if (mode === 'playhead' && image && files.length === 1 && pickedSpan()) {
+      } else if ((mode === 'playhead' || mode === 'time') && !placed && image && files.length === 1 && pickedSpan()) {
         // one picture while strips are picked: it covers exactly them, on a lane above everything
         const span = pickedSpan()!;
+        covering = true;
         at = span.at;
         end = span.dur;
         track = state.project.clips.reduce((m, c) => Math.max(m, c.track), 0) + 1;
@@ -960,7 +975,7 @@ export async function importFiles(files: File[], mode: AddMode = 'end', opts: { 
       group.forEach((c, k) => (c.track = tr[k]!));
     }
   }
-  if (mode === 'time') {
+  if (mode === 'time' && !covering) {
     // the group moves as one: the first lane where none of its strips collides with something already there
     const clash = (t: number, group: Clip[]) => group.some((g) => state.project.clips.some((o) => o.track === t && g.at < clipEnd(o) - 1e-6 && o.at < clipEnd(g) - 1e-6));
     const groups = placed ? ([[added, opts.track! >= 0 ? 1 : -1, opts.track!]] as const) : ([[added.filter((c) => media[c.mediaId]!.kind !== 'audio'), 1, 0], [added.filter((c) => media[c.mediaId]!.kind === 'audio'), -1, -1]] as const);

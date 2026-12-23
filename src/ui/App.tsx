@@ -428,7 +428,13 @@ export function App() {
       else if (mod && k === 'c' && g.selected >= 0 && !window.getSelection()?.toString()) (e.preventDefault(), copyClips());
       else if (mod && k === 'd') (e.preventDefault(), g.selected >= 0 && (engine.pause(), duplicateClip(g.selected)));
       else if (mod || e.altKey) return;
-      else if (k === 'escape') g.drawer === null && g.selected >= 0 && deselect();
+      else if (k === 'escape') {
+        if (g.drawer === null && g.selected >= 0) {
+          deselect();
+          // the strip button that had the keyboard focus would otherwise show the browser's focus ring (a bigger yellow outline)
+          (document.activeElement as HTMLElement | null)?.blur?.();
+        }
+      }
       else if (k === ' ') (e.preventDefault(), g.playing ? engine.pause() : void engine.play());
       else if (k === 's') splitAtPlayhead();
       else if (k === 'f') (e.preventDefault(), g.focus ? (window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: userTlH(), anim: true } })), set({ focus: false })) : set({ focus: true, drawer: null, sheet: 'none' }));

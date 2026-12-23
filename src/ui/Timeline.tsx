@@ -6,7 +6,7 @@ import { thumbUrl } from '../media.ts';
 import { hold, release as releaseHud, say } from '../hud.ts';
 import { SIDE_BAR, SIDE_TABS, useSide } from '../layout.ts';
 import { cancelExport } from '../exportRun.ts';
-import { copyClips, hasCopied, pasteCopied, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, getState, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetTransform, stackClips, selectClip, selectionHere, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXf, undo, updateClip, useStore } from '../store.ts';
+import { copyClips, hasCopied, pasteCopied, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, getState, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetTransform, stackClips, selectClip, selectionHere, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXfPicked, undo, updateClip, useStore } from '../store.ts';
 import { KEY_LABEL, allKeyTimes, animatedRows, hasKeyAt, hasKeys, rowTimes, sameKey, srcTime, tlTime } from '../keys.ts';
 import { PEAKS_PER_SEC } from '../wave.ts';
 import { MIN_CLIP, activeAt, optimizeLanes, clipDuration, clipEnd, fmtTime, fmtTimecode, gapAt, laneRemovable, stackTracks, totalOf } from '../timeline.ts';
@@ -1324,6 +1324,8 @@ export function Timeline() {
     if (!el) return;
     const x = e.clientX - el.getBoundingClientRect().left + el.scrollLeft;
     const t = (x - padL) / pps;
+    // the dark space before the start and after the end of the project is outside every gap and lane box: a tap there picks nothing
+    if (t < 0 || t > totalOf(live.current.clips)) return void deselect();
     const g = gapAt(clips, track, t);
     if (!g && getState().multi.length === 0 && laneRemovable(live.current.clips, track)) {
       // an empty lane between used ones: pick the whole lane (tap it again to take it out)
@@ -1467,31 +1469,42 @@ export function Timeline() {
   // edit mode of one strip: the middle bar offers jumps to its ends and the keyframe button
   const barEdit = handles && hasSel && multi.length === 0 && !micOn && !gap;
   const here = useStore(selectionHere);
-  const xfOn = !!selClip && hasSel && multi.length === 0 && hasKeyAt(selClip.keys?.xf, srcTime(selClip, playhead), sameKey(selClip, fps));
+  // the strips the keyframe tools work on: the picked one, or all the picked ones as if they were a single strip
+  const pickedClips = multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : selClip && hasSel ? [selClip] : [];
+  const xfOn = (() => {
+    const under = pickedClips.filter((c) => playhead >= c.at - 1e-6 && playhead <= clipEnd(c) + 1e-6);
+    return under.length > 0 && under.every((c) => hasKeyAt(c.keys?.xf, srcTime(c, playhead), sameKey(c, fps)));
+  })();
 
   const mode: 'none' | 'select' | 'edit' = micOn || !hasSel ? 'none' : barEdit ? 'edit' : 'select';
-  // the places the arrows of the edit bar jump to: the first frame, every key, the last frame
+  // the places the arrows of the bar jump to. Nothing picked: the first frame of every strip. Something picked: the first frame, every key, the last frame
+  // of the picked strip (of all picked strips together when there are several); past either end the arrows go on to the previous / next strip
   const fpsN = Math.max(1, fps);
   const kEps = 0.5 / fpsN;
+  const stripT = [...new Set(clips.map((c) => Math.round(c.at * 1000) / 1000))].sort((x, y) => x - y);
   const kt: number[] = (() => {
-    // nothing selected: the arrows seek to the first frame of the previous / next strip on any layer (nothing gets selected)
-    if (!selClip || !hasSel) return [...new Set(clips.map((c) => Math.round(c.at * 1000) / 1000))].sort((x, y) => x - y);
-    const a = selClip.at;
-    const z = Math.max(a, clipEnd(selClip) - 1 / fpsN);
-    const mid = allKeyTimes(selClip).map((t) => tlTime(selClip, t)).filter((t) => t > a + kEps && t < z - kEps).sort((x, y) => x - y);
+    if (pickedClips.length === 0) return stripT;
+    const a = Math.min(...pickedClips.map((c) => c.at));
+    const z = Math.max(...pickedClips.map((c) => Math.max(c.at, clipEnd(c) - 1 / fpsN)));
+    const mid = pickedClips.flatMap((c) => allKeyTimes(c).map((t) => tlTime(c, t))).filter((t) => t > a + kEps && t < z - kEps).sort((x, y) => x - y);
     const out = [a];
     for (const t of mid) if (t - out[out.length - 1]! > kEps) out.push(t);
     if (z - out[out.length - 1]! > kEps) out.push(z);
     return out;
   })();
-  const prevT = [...kt].reverse().find((t) => t < playhead - kEps);
-  const nextT = kt.find((t) => t > playhead + kEps);
+  const prevT = [...kt].reverse().find((t) => t < playhead - kEps) ?? (pickedClips.length > 0 ? [...stripT].reverse().find((t) => t < playhead - kEps) : undefined);
+  const nextT = kt.find((t) => t > playhead + kEps) ?? (pickedClips.length > 0 ? stripT.find((t) => t > playhead + kEps) : undefined);
   const goKey = (t: number | undefined) => {
     if (t === undefined) return;
     engine.pause();
-    glideTime(t, null);
     const i = kt.indexOf(t);
-    if (!selClip || !hasSel) return say(`Strip start ${fmtTime(t, 2)}`);
+    if (pickedClips.length === 0 || i < 0) {
+      // from the end of a picked strip to the next strip (or back to the previous one): it is let go and the arrows are at strip level again
+      if (pickedClips.length > 0) deselect();
+      glideTime(t, null);
+      return say(`Strip start ${fmtTime(t, 2)}`);
+    }
+    glideTime(t, null);
     say(i === 0 ? 'First frame' : i === kt.length - 1 ? 'Last frame' : `Keyframe ${i} of ${kt.length - 2}`);
   };
   const playBtn = (
@@ -1522,10 +1535,10 @@ export function Timeline() {
   const keyBtn = (
     <button
       class={`tl-btn ${xfOn ? 'key-on' : ''}`}
-      disabled={!here || multi.length > 0}
+      disabled={!here}
       aria-pressed={xfOn}
       aria-label={xfOn ? 'Remove keyframe' : 'Add keyframe'}
-      onClick={() => (engine.pause(), toggleXf(selected), say(xfOn ? 'Keyframe removed' : 'Keyframe'))}
+      onClick={() => (engine.pause(), toggleXfPicked(), say(xfOn ? 'Keyframe removed' : 'Keyframe'))}
     >
       <DiamondIcon on={xfOn} />
     </button>
@@ -1587,10 +1600,10 @@ export function Timeline() {
             {prevBtn}
             {keyBtn}
             {nextBtn}
-            <i class="tl-gap" aria-hidden="true" />
+            <i class="tl-sp" aria-hidden="true" />
             {fitBtn}
             {splitBtn}
-            <i class="tl-gap" aria-hidden="true" />
+            <i class="tl-sp" aria-hidden="true" />
             <button class="tl-btn" disabled={!canUndo} onClick={undo} aria-label="Undo">
               <Undo />
             </button>
@@ -1751,7 +1764,7 @@ export function Timeline() {
                       })}
                     </span>
                   ))}
-                  {!kfMode && !moving && hasKeys(c) && (
+                  {!kfMode && !moving && on && hasKeys(c) && (
                     <span class="kf-row sum" style={{ top: 0, height: '100%' }} aria-hidden="true">
                       {allKeyTimes(c).map((t) => {
                         const x = ((t - start) / c.speed) * pps;

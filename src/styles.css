@@ -1647,12 +1647,6 @@ label.cta {
 .swatch.on {
   border-color: var(--accent);
 }
-.text-field {
-  height: auto;
-  padding: 10px 12px;
-  resize: none;
-}
-
 .tl-void {
   position: absolute;
   top: 0;
@@ -3614,6 +3608,7 @@ button.tl-time.tap {
   display: flex;
   gap: 28px;
   align-items: flex-start;
+  margin-bottom: 14px;
 }
 .color-row.titled {
   flex-direction: column;
@@ -3774,33 +3769,25 @@ button.tl-time.tap {
   background: #34505f linear-gradient(135deg, #3c5d6e 50%, #34505f 50%) 0 0 / 17px 17px;
 }
 
-/* typing a text on the picture: a field in the units of the 120 px font, scaled to the letters on screen */
-.text-edit {
-  position: absolute;
-  transform-origin: center center;
-  pointer-events: none;
-  z-index: 4;
-}
-.text-edit textarea {
+/* the text of a text strip, typed in its Text tab */
+.text-field {
   display: block;
   width: 100%;
-  height: 100%;
   box-sizing: border-box;
-  margin: 0;
-  border: 0;
-  outline: 0;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.18));
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
   resize: none;
-  overflow: hidden;
-  background: transparent;
-  color: transparent;
-  text-align: center;
-  white-space: pre;
-  -webkit-text-fill-color: transparent;
-  -webkit-user-select: text;
-  user-select: text;
-  pointer-events: none;
 }
-
+.text-field:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
 /* the middle bar and the ruler are the pane divider: the browser must not pan or zoom from them */
 .tl-bar,
 .tl-scroll .tl-ruler {
@@ -4000,7 +3987,7 @@ button.tl-time.tap {
   right: var(--tabs-w);
   top: 0;
   bottom: 0;
-  width: min(380px, calc(100% - var(--pv-w) - 52px - var(--tabs-w)));
+  width: min(max(360px, 42vw), 560px, calc(100% - var(--tabs-w)));
   max-height: none;
   height: auto;
   border-radius: 16px 0 0 16px;
@@ -4181,12 +4168,20 @@ button.tl-time.tap {
   right: env(safe-area-inset-right, 0px);
   top: calc(env(safe-area-inset-top, 0px) + 22px); /* below the blur iOS puts over the top edge */
   margin: 0;
-  padding: 1px 4px;
+  padding: 0;
   font: 10px/14px ui-monospace, Menlo, Consolas, monospace;
   color: #fff;
-  background: rgba(0, 0, 0, 0.6);
   white-space: pre;
   overflow: hidden;
+}
+.debug-view pre div {
+  height: 14px;
+}
+.debug-view pre span {
+  display: inline-block;
+  padding: 0 4px;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 3px;
 }
 
 /* Canvas tab: exact size */
@@ -4282,8 +4277,13 @@ button.tl-time.tap {
 .chip,
 .btn,
 .tab,
-.tabbar > .tab {
+.tabbar > .tab,
+.sheet-panel .chips,
+.sheet-panel .chips .chip {
   border-radius: 999px;
+}
+.sheet-panel .chips.wrap {
+  border-radius: 22px;
 }
 .seg::before,
 .sheet-panel .chips::before {
@@ -4293,22 +4293,72 @@ button.tl-time.tap {
   border-radius: 22px;
 }
 
-/* spare room in the middle bar goes between its groups (play and keyframes | fit and split | undo and redo), a little each */
-.tl-bar > .tl-gap {
+/* spare room in the middle bar goes between its groups (play and keyframes | fit and split | undo and redo): nothing is drawn, and with no room left it is gone */
+.tl-bar > .tl-sp {
   position: static;
   flex: 1 1 0;
   min-width: 0;
   max-width: 26px;
   height: 0;
+  margin: 0 -4px;
   pointer-events: none;
 }
-.app.side .tl-bar > .tl-gap {
+.app.side .tl-bar > .tl-sp {
   max-width: none;
   max-height: 22px;
   width: 0;
   height: auto;
+  margin: -2.5px 0;
 }
-/* the tabs on the right spread out when there is room (spaced like the tabs under the timeline in the top-down layout) */
+/* the tabs on the right stay one centred group with the same buttons and spacing as the tab bar of the top-down layout */
 .app.side .tabbar {
-  justify-content: space-evenly;
+  justify-content: center;
+  gap: 4px;
+}
+.app.side .tabbar > .tab {
+  flex: 0 1 58px;
+  min-height: 0;
+  justify-content: center;
+}
+
+/* on / off switches (export contents): each one is independent, unlike the segmented values */
+.sw-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 4px;
+  font-weight: 600;
+}
+.sw {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 52px;
+  height: 30px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--raised);
+  transition: background-color 0.18s ease;
+  cursor: pointer;
+}
+.sw::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.18s cubic-bezier(0.3, 1.35, 0.4, 1);
+}
+.sw:checked {
+  background: var(--accent);
+}
+.sw:checked::after {
+  transform: translateX(22px);
 }

@@ -79,15 +79,15 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
           </section>
           <section>
             <h3>Contents</h3>
-            <div class="chips" role="group" aria-label="What to export">
-              <button class={`chip ${s.video !== false ? 'on' : ''}`} aria-pressed={s.video !== false} onClick={() => setN({ video: s.video === false })}>
-                Video
-              </button>
-              <button class={`chip ${s.audio !== false ? 'on' : ''}`} aria-pressed={s.audio !== false} onClick={() => setN({ audio: s.audio === false })}>
-                Audio
-              </button>
-            </div>
-            <p class="hint">Video off makes a sound-only file (.m4a). Audio off makes a silent video.</p>
+            <label class="sw-row">
+              <span>Include video</span>
+              <input type="checkbox" role="switch" class="sw" checked={s.video !== false} onChange={(e) => setN({ video: (e.currentTarget as HTMLInputElement).checked })} />
+            </label>
+            <label class="sw-row">
+              <span>Include audio</span>
+              <input type="checkbox" role="switch" class="sw" checked={s.audio !== false} onChange={(e) => setN({ audio: (e.currentTarget as HTMLInputElement).checked })} />
+            </label>
+            <p class="hint">Video off makes a sound-only file (.m4a). Audio off makes a silent video. With both off there is nothing to export.</p>
           </section>
           <section>
             <h3>Split into files</h3>

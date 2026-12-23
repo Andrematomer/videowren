@@ -4,57 +4,13 @@ import { endFine as hudEndFine, hide, hold, release as releaseHud, say, startFin
 import { type Rect, baseScale, clampView, fitSegment, shownBox, tapCell, clampZoom, dragView, fitZoom, normAngle, outputSize, pinchView, snapEightCropped, snapView, snapViewCropped, type Pt } from '../geometry.ts';
 import { resolveClip } from '../keys.ts';
 import { setExportCanvas } from '../exportRun.ts';
-import { DOUBLE_MS, editText, clipAt, selectionHere, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
+import { DOUBLE_MS, clipAt, selectionHere, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
 /** A touch point inside an element, in the element's own pixels (`r` is its bounding box). */
 const localPoint = (r: DOMRect, cx: number, cy: number): { x: number; y: number } => ({ x: cx - r.left, y: cy - r.top });
 import { activeAt, fmtTime, totalOf } from '../timeline.ts';
 import type { Clip, Crop, View } from '../types.ts';
 import { Pause, Play } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
-import { TEXT_FONTS } from '../text.ts';
-
-/** the text field over a text (set by TextEditor): lets a tap on the picture open the keyboard inside that same touch, which iOS insists on */
-let focusText: (() => void) | null = null;
-let blurText: (() => void) | null = null;
-let textFocused: (() => boolean) | null = null;
-/** lets the text field take the touch itself (see below), and tells where it is on screen */
-let armText: ((on: boolean) => void) | null = null;
-let textRect: (() => DOMRect | undefined) | null = null;
-/**
- * iOS opens the keyboard only for a focus() that runs inside the touch's own end (touchend or click), not inside pointerup:
- * a tap on a text sets this, and the touch's end does the focusing. Mouse and pen focus at once.
- */
-let wantText = 0;
-if (typeof window !== 'undefined') {
-  const open = () => {
-    if (!wantText || performance.now() - wantText > 700) return;
-    wantText = 0;
-    blurText?.();
-    focusText?.();
-  };
-  window.addEventListener('touchend', open, true);
-  window.addEventListener('click', open, true);
-  // iOS opens the keyboard most reliably for a tap that lands on the field itself. The field is click-through, so for a finger that goes down on it
-  // the field takes the touch (the tap that follows is hit-tested then) and is click-through again a moment after the finger is up.
-  let disarm = 0;
-  window.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (e.pointerType !== 'touch' || !armText) return;
-      const r = textRect?.();
-      if (!r || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
-      clearTimeout(disarm);
-      armText(true);
-    },
-    true,
-  );
-  const off = () => {
-    clearTimeout(disarm);
-    disarm = window.setTimeout(() => armText?.(false), 500);
-  };
-  window.addEventListener('pointerup', off, true);
-  window.addEventListener('pointercancel', off, true);
-}
 
 export function Preview() {
   const project = useStore((s) => s.project);
@@ -146,7 +102,6 @@ export function Preview() {
         {exporting && <canvas class="export-frame" ref={setExportCanvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} />}
         {box.w > 0 && <Gestures boxW={box.w} boxH={box.h} />}
         {box.w > 0 && clip && media && here && <TransformBox boxW={box.w} boxH={box.h} />}
-        {box.w > 0 && clip && media && here && media.text !== undefined && <TextEditor boxW={box.w} boxH={box.h} />}
         {box.w > 0 && <GroupBox boxW={box.w} boxH={box.h} />}
         {busy && <div class="overlay-note">{busy}</div>}
         {box.w > 0 && <BuildPies boxW={box.w} boxH={box.h} />}
@@ -637,7 +592,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
   /** the top-most visible strip under a point, or -1 for empty canvas */
   const hitAt = (cx: number, cy: number): number => hitsAt(cx, cy)[0] ?? -1;
   /** a tap on the picture: a strip under the finger is selected (or, in multi-selection, added or taken out); empty canvas selects nothing */
-  const pickAt = (cx: number, cy: number, touch = false) => {
+  const pickAt = (cx: number, cy: number) => {
     const st0 = getState();
     const i = hitAt(cx, cy);
     if (i < 0) return deselect();
@@ -645,14 +600,10 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     if (i !== st0.selected) return void (selectClip(i, { keepPlayhead: true }), zoomToStrip(i));
     const m0 = clipAt(st0, i) && st0.project.media[clipAt(st0, i)!.mediaId];
     if (m0 && m0.text !== undefined) {
-      // a text: a tap on it opens the keyboard, in whatever mode the strip was (a field the phone still counts as focused would not open it
-      // again, so it is let go first). Tapping somewhere else is what closes the keyboard.
-      // a tap on a text that is already in edit mode (typing) leads back to select mode and closes the keyboard
-      if (st0.handles) return void (blurText?.(), set({ handles: false }));
-      set({ handles: true });
-      if (touch) return void (wantText = performance.now());
-      blurText?.();
-      return void focusText?.();
+      // a text: tapping it again goes to edit mode like any picture and opens its Text tab (typing happens there: iOS would move the caret
+      // instead of selecting when a text is tapped while typing on the picture)
+      if (st0.handles) return void set({ handles: false, drawer: null });
+      return void set({ handles: true, drawer: 'text', tool: 'text' });
     }
     // tapping the picked picture again switches between select mode and edit mode (the strip in the timeline does the same)
     set({ handles: !st0.handles });
@@ -1079,7 +1030,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
         autoPicked.current = false;
         return;
       }
-      pickAt(tp.x, tp.y, e.pointerType === 'touch');
+      pickAt(tp.x, tp.y);
     }
   };
   /** snaps to the closest of the eight tidy placements (quarter turn x fit/fill); again flips fit/fill */
@@ -1261,125 +1212,6 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
   );
 }
 
-/**
- * Typing a text right on the picture: an invisible text field lies over the letters (same font, size and turn), so the caret and the
- * selection sit where the letters are, while the real picture is drawn again a moment after each key. It is always there for a picked text
- * (hidden in select mode) so a tap can focus it at once, which is the only way the phone's keyboard opens.
- */
-function TextEditor({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
-  const clip = useStore((s) => clipAt(s, s.selected));
-  const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
-  const editing = useStore((s) => s.handles && s.multi.length === 0);
-  const ta = useRef<HTMLTextAreaElement>(null);
-  const timer = useRef(0);
-  const [v, setV] = useState(media?.text ?? '');
-  const [live, setLive] = useState<View | null>(null);
-  const id = clip?.id;
-  const text = media?.text ?? '';
-  // follows a drag or a slide into place
-  useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      const l = engine.live;
-      const nv = l && l.index === getState().selected ? l.view : (engine.liveMany?.get(getState().selected) ?? null);
-      setLive((p) => (p === nv || (p && nv && p.x === nv.x && p.y === nv.y && p.zoom === nv.zoom && p.rot === nv.rot) ? p : nv));
-      raf = requestAnimationFrame(tick);
-    };
-    tick();
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  // undo, redo or a restyle changed the text from outside
-  useEffect(() => {
-    if (document.activeElement !== ta.current) setV(text);
-  }, [text, id]);
-  useEffect(() => {
-    focusText = () => {
-      const el = ta.current;
-      if (!el) return;
-      el.focus({ preventScroll: true });
-      const n = el.value.length;
-      el.setSelectionRange(n, n);
-    };
-    blurText = () => ta.current?.blur();
-    armText = (on) => {
-      if (ta.current) ta.current.style.pointerEvents = on ? 'auto' : '';
-    };
-    textRect = () => ta.current?.getBoundingClientRect();
-    textFocused = () => document.activeElement === ta.current;
-    return () => {
-      focusText = blurText = armText = textRect = null;
-      textFocused = null;
-    };
-  }, []);
-  // a new text ("Text") is ready to be typed over
-  useEffect(() => {
-    const el = ta.current;
-    if (!el || !editing || text !== 'Text') return;
-    el.focus({ preventScroll: true });
-    el.select();
-  }, [id]);
-  // leaving edit mode closes the keyboard
-  useEffect(() => {
-    if (!editing) ta.current?.blur();
-  }, [editing]);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  // the browser scrolls the boxes around a text field to show the caret (iOS does it even to a box with overflow hidden) and
-  // the canvas stayed off screen afterwards: whatever scrolled is put back while typing and when the keyboard closes
-  useEffect(() => {
-    const back = () => {
-      for (let n: HTMLElement | null = ta.current; n; n = n.parentElement) {
-        if (n.scrollLeft || n.scrollTop) (n.scrollLeft = 0), (n.scrollTop = 0);
-      }
-      if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
-    };
-    const el = ta.current;
-    const stage = el?.closest('.stage, .frame');
-    document.addEventListener('scroll', back, true);
-    el?.addEventListener('blur', back);
-    window.visualViewport?.addEventListener('scroll', back);
-    return () => {
-      document.removeEventListener('scroll', back, true);
-      el?.removeEventListener('blur', back);
-      window.visualViewport?.removeEventListener('scroll', back);
-      void stage;
-    };
-  }, [!!clip && media?.text !== undefined]);
-  if (!clip || !media || media.text === undefined) return null;
-  const view = live ?? clip.view;
-  const k = (media.textScale ?? 1) * baseScale(media.width, media.height, W, H) * view.zoom; // screen pixels per unit of the 120 px font
-  const f = TEXT_FONTS.find((x) => x.key === (media.textFont ?? 'sans')) ?? TEXT_FONTS[0]!;
-  const sc0 = media.textScale ?? 1;
-  const uw = media.width / sc0;
-  const uh = media.height / sc0;
-  const pad = 50 + Math.ceil((media.textWidth ?? 14) / 2);
-  const cx = W / 2 + view.x * W;
-  const cy = H / 2 + view.y * H;
-  return (
-    <div class="text-edit" style={{ left: `${cx}px`, top: `${cy}px`, width: `${uw}px`, height: `${uh}px`, transform: `translate(-50%, -50%) rotate(${view.rot}deg) scale(${k})` }}>
-      <textarea
-        ref={ta}
-        value={v}
-        spellcheck={false}
-        autocapitalize="sentences"
-        enterkeyhint="enter"
-        aria-label="Text"
-        tabIndex={editing ? 0 : -1}
-        style={{ fontFamily: f.css, fontWeight: f.weight, fontSize: '120px', lineHeight: '150px', padding: `${pad}px`, caretColor: media.textColor ?? '#fff' }}
-        onInput={(e) => {
-          const t = (e.currentTarget as HTMLTextAreaElement).value;
-          setV(t);
-          clearTimeout(timer.current);
-          timer.current = window.setTimeout(() => {
-            const i = getState().project.clips.findIndex((c) => c.id === id);
-            if (i >= 0) void editText(i, { text: t.trim() ? t : ' ' });
-          }, 90);
-        }}
-        onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget as HTMLTextAreaElement).blur()}
-      />
-    </div>
-  );
-}
-
 /** the part of a picture that is really there: its crop, and for a text the letters without the empty margin around them */
 function inkCrop(clip: Clip0, media: { textBox?: Crop; solid?: string }): Crop | undefined {
   const c = clip.crop;
@@ -1512,7 +1344,6 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   const clip = useStore((s) => clipAt(s, s.selected));
   const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
   const editing = editMode && media?.text === undefined;
-  const textEdit = editMode && media?.text !== undefined; // typing in a text: the box is red like in crop mode, with no handles (leave typing mode to move or scale)
   const [drag, setDrag] = useState<{ view: View; crop: Crop } | null>(null);
   const [quiet, setQuiet] = useState(quietNow());
   // while fingers work on the picture the outline stays and follows it; only the handles step aside
@@ -1853,19 +1684,19 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   );
   return (
     <>
-      <svg class={`tbox ${editing || textEdit ? 'edit' : ''}`} width={W} height={H} aria-hidden="true">
+      <svg class={`tbox ${editing ? 'edit' : ''}`} width={W} height={H} aria-hidden="true">
         <polygon points={poly} />
-        {!editing && !textEdit && <line x1={at(xm, y0).x} y1={at(xm, y0).y} x2={pos.rot.x} y2={pos.rot.y} />}
+        {!editing && <line x1={at(xm, y0).x} y1={at(xm, y0).y} x2={pos.rot.x} y2={pos.rot.y} />}
       </svg>
-      {!quiet && !textEdit && handle('t', `side h ${editing ? 'editbar' : ''}`)}
-      {!quiet && !textEdit && handle('b', `side h ${editing ? 'editbar' : ''}`)}
-      {!quiet && !textEdit && handle('l', `side v ${editing ? 'editbar' : ''}`)}
-      {!quiet && !textEdit && handle('r', `side v ${editing ? 'editbar' : ''}`)}
-      {!quiet && !textEdit && handle('tl', editing ? 'corner crop c-tl' : 'corner')}
-      {!quiet && !textEdit && handle('tr', editing ? 'corner crop c-tr' : 'corner')}
-      {!quiet && !textEdit && handle('br', editing ? 'corner crop c-br' : 'corner')}
-      {!quiet && !textEdit && handle('bl', editing ? 'corner crop c-bl' : 'corner')}
-      {!quiet && !editing && !textEdit && handle('rot', 'rotor')}
+      {!quiet && handle('t', `side h ${editing ? 'editbar' : ''}`)}
+      {!quiet && handle('b', `side h ${editing ? 'editbar' : ''}`)}
+      {!quiet && handle('l', `side v ${editing ? 'editbar' : ''}`)}
+      {!quiet && handle('r', `side v ${editing ? 'editbar' : ''}`)}
+      {!quiet && handle('tl', editing ? 'corner crop c-tl' : 'corner')}
+      {!quiet && handle('tr', editing ? 'corner crop c-tr' : 'corner')}
+      {!quiet && handle('br', editing ? 'corner crop c-br' : 'corner')}
+      {!quiet && handle('bl', editing ? 'corner crop c-bl' : 'corner')}
+      {!quiet && !editing && handle('rot', 'rotor')}
     </>
   );
 }

@@ -191,7 +191,15 @@ export function DebugOverlay() {
       }
       g.globalAlpha = 1;
       // one line only: the newest event first, older ones after it (the line is cut on its right side)
-      out.textContent = `${platform} | ${n}p ${touches}t\n` + [...lines].reverse().join('\n'); // one line per event, newest first
+      // each line is its own box, so the dark backdrop follows the shape of the text like subtitles (instead of one bar from edge to edge)
+      const texts = [`${platform} | ${n}p ${touches}t`, ...[...lines].reverse()];
+      out.replaceChildren(...texts.map((t) => {
+        const d = document.createElement('div');
+        const sp = document.createElement('span');
+        sp.textContent = t;
+        d.appendChild(sp);
+        return d;
+      }));
     };
     // what the app itself decides: selection and mode changes, and the transform box appearing and disappearing in the page
     const brief = () => {
