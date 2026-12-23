@@ -38,6 +38,9 @@ void IOS;
 
 /** how many videos may be decoded at the same time (each one needs a hardware decoder on a phone) */
 const POOL = 4;
+/** how long the position must stay put before full-size frames are decoded for it, and how many are decoded at once */
+const SETTLE_MS = 160;
+const MAX_FULL = 2;
 /** videos about to start are loaded this many seconds ahead, so cuts do not stall */
 const LOOKAHEAD = 1.5;
 /** clips longer than this keep their own sound instead of a rendered copy (memory) */
@@ -53,6 +56,8 @@ interface Player {
   ready: boolean;
   /** source time to jump to once the file has loaded */
   want: number | null;
+  /** while a seek runs, the newest time asked for waits here (the callers of older ones are let go) */
+  queued?: { time: number; resolve: () => void } | null;
 }
 
 interface Sound {
@@ -167,11 +172,26 @@ export class PreviewEngine {
   private unsettle(): void {
     this.fullOk = false;
     this.fullGen++;
+    this.lastMoved = performance.now();
   }
+  /** when the position last changed, and the timer that waits for it to stay still */
+  private lastMoved = 0;
+  private settleTimer = 0;
+  /** full-size frames being decoded right now (each one opens a decoder: a phone has only a few, and runs out of memory when they pile up) */
+  private fullBusy = 0;
+  private settleAgain = false;
   private settle(): void {
     if (this.playing || this.holding) return;
     this.fullOk = true;
     this.draw();
+    // a finger that lifts off a fast swipe lets go while the timeline is still gliding: decoding full-size frames for every position on the way
+    // made iPhones run out of memory. They are only made once the position has stayed put for a moment
+    const still = SETTLE_MS - (performance.now() - this.lastMoved);
+    if (still > 0) {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = window.setTimeout(() => this.settle(), still + 10);
+      return;
+    }
     const p = this.deps.getProject();
     const here = new Set(activeAt(p.clips, this.vt).map((i) => p.clips[i]!.id));
     for (const id of [...this.full.keys()]) if (!here.has(id)) this.full.delete(id); // a full-size frame is big: only the ones on screen are kept
@@ -187,6 +207,11 @@ export class PreviewEngine {
       if (!blob) continue;
       const key = `${clip.id}@${t.toFixed(3)}`;
       if (this.inflight.has(key)) continue;
+      if (this.fullBusy >= MAX_FULL) {
+        this.settleAgain = true; // asked again when one of them is done
+        continue;
+      }
+      this.fullBusy++;
       this.inflight.add(key);
       const gen = this.fullGen;
       const building = this.deps.isBuilding(clip.mediaId);
@@ -201,10 +226,16 @@ export class PreviewEngine {
           // while the preview copy is being made: first a quick frame at preview size (the copy pauses meanwhile), then the full-size one.
           // With a copy already there the preview is small anyway, so the full-size frame comes straight away.
           if (building && !same) store(await this.deps.priority(() => this.fullFrame(blob, media.width, media.height, t, this.deps.frameLong())), false);
+          if (gen !== this.fullGen) return; // the position moved on while this waited for its turn
           const run = () => this.fullFrame(blob, media.width, media.height, t, 1920);
           store(await (building ? this.deps.priority(run) : run()), true);
         } finally {
           this.inflight.delete(key);
+          this.fullBusy--;
+          if (this.settleAgain && this.fullBusy < MAX_FULL) {
+            this.settleAgain = false;
+            if (!this.playing && !this.holding) this.settle();
+          }
         }
       })();
     }
@@ -626,6 +657,8 @@ export class PreviewEngine {
   }
 
   private release(pl: Player): void {
+    pl.queued?.resolve();
+    pl.queued = null;
     pl.video.pause();
     pl.clipId = null;
     pl.mediaId = null;
@@ -647,20 +680,57 @@ export class PreviewEngine {
         v.addEventListener('seeked', on);
         return;
       }
-      if (Math.abs(v.currentTime - time) < 0.002 && v.readyState >= 2) return resolve();
-      const t = window.setTimeout(resolve, 1500);
-      const on = () => {
-        clearTimeout(t);
-        v.removeEventListener('seeked', on);
-        resolve();
-      };
-      v.addEventListener('seeked', on);
-      try {
-        v.currentTime = time;
-      } catch {
-        resolve();
+      if (Math.abs(v.currentTime - time) < 0.002 && v.readyState >= 2 && !v.seeking) return resolve();
+      // one seek at a time: a phone's decoder is overwhelmed by a new seek for every frame of a fast swipe. While one runs, only the newest time is
+      // remembered (the callers of the older ones are let go) and it is sought when the running seek has finished
+      if (v.seeking) {
+        const first = !pl.queued;
+        pl.queued?.resolve();
+        pl.queued = { time, resolve };
+        if (first) {
+          // the running seek may be one that was not started here, so the queue is also emptied when it ends (or, if its end never comes, after a while)
+          const drain = () => {
+            clearTimeout(timer);
+            v.removeEventListener('seeked', drain);
+            this.drainSeeks(pl);
+          };
+          const timer = window.setTimeout(drain, 1600);
+          v.addEventListener('seeked', drain);
+        }
+        return;
       }
+      this.startSeek(pl, time, resolve);
     });
+  }
+
+  /** starts the seek that was waiting for the running one */
+  private drainSeeks(pl: Player): void {
+    const q = pl.queued;
+    pl.queued = null;
+    if (!q) return;
+    const v = pl.video;
+    if (Math.abs(v.currentTime - q.time) < 0.002 && v.readyState >= 2 && !v.seeking) q.resolve();
+    else this.startSeek(pl, q.time, q.resolve);
+  }
+
+  private startSeek(pl: Player, time: number, resolve: () => void): void {
+    const v = pl.video;
+    let over = false;
+    const finish = () => {
+      if (over) return;
+      over = true;
+      clearTimeout(t);
+      v.removeEventListener('seeked', finish);
+      resolve();
+      this.drainSeeks(pl);
+    };
+    const t = window.setTimeout(finish, 1500);
+    v.addEventListener('seeked', finish);
+    try {
+      v.currentTime = time;
+    } catch {
+      finish();
+    }
   }
 
   private isVideo(clip: Clip): boolean {
