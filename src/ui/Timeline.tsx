@@ -1015,7 +1015,7 @@ export function Timeline() {
     } else if (onStage) setFly({ x: s.x, y: s.y });
     {
       // the name of what the strip is over follows the finger
-      const label = onStage ? 'At the yellow line' : s.opt ? DROP_LABEL[s.opt] : '';
+      const label = onStage ? 'Stack at the yellow line' : s.opt ? DROP_LABEL[s.opt] : '';
       if ((label || '') !== (s.toast ?? '')) {
         s.toast = label;
         if (label) hold(label);
@@ -1564,7 +1564,7 @@ export function Timeline() {
       // from the end of a picked strip to the next strip (or back to the previous one): it is let go and the arrows are at strip level again
       if (pickedClips.length > 0) deselect();
       glideTime(t, null);
-      return say(`Strip start ${fmtTime(t, 2)}`);
+      return say(t > playhead ? 'Next strip' : 'Previous strip');
     }
     glideTime(t, null);
     say(i === 0 ? 'First frame' : i === kt.length - 1 ? 'Last frame' : `Keyframe ${i} of ${kt.length - 2}`);

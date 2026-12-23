@@ -20,7 +20,14 @@ window.addEventListener('appinstalled', () => {
   listeners.forEach((f) => f());
 });
 export const canPromptInstall = (): boolean => installEvent !== null;
-export const promptInstall = (): Promise<void> => installEvent?.prompt() ?? Promise.resolve();
+/** the browser lets each install event be used once */
+export const promptInstall = async (): Promise<void> => {
+  const e = installEvent;
+  if (!e) return;
+  installEvent = null;
+  listeners.forEach((f) => f());
+  await e.prompt();
+};
 export const onInstallChange = (f: () => void): (() => void) => {
   listeners.add(f);
   return () => void listeners.delete(f);

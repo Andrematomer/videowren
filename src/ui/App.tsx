@@ -20,6 +20,7 @@ import { aim, dragCtl, lift, liftX, showDropPreview, whereAt } from '../dropAim.
 import { isAudioFile, isImageFile } from '../media.ts';
 import { Timeline } from './Timeline.tsx';
 import { DebugOverlay } from './DebugOverlay.tsx';
+import { InstallTray } from './InstallTray.tsx';
 import { browserInfo, checkSupport } from '../support.ts';
 import qrcode from 'qrcode-generator';
 
@@ -518,6 +519,8 @@ export function App() {
         <Empty onEnter={() => setEntered(true)} />
       )}
 
+
+      {entered && ready && support.ok && <InstallTray />}
 
       {toast && (
         <div class="toast" role="status">
