@@ -1482,7 +1482,7 @@ label.cta {
   display: flex;
   justify-content: space-around;
   gap: 4px;
-  padding: 2px 8px calc(var(--safe-b) + 2px);
+  padding: 0 8px;
   border-top: 1px solid var(--line);
   background: var(--ground);
   position: relative;
@@ -1802,7 +1802,7 @@ label.cta {
 }
 /* tabs, drawer and sheets */
 :root {
-  --tabbar-h: calc(54px + var(--safe-b)); /* about as tall as the tab bars of other iPhone apps (#33) */
+  --tabbar-h: 56px; /* the whole bar, home-bar area included: the tabs are centred in it instead of sitting above an empty strip (#33) */
 }
 .tabbar {
   height: var(--tabbar-h);
@@ -1818,7 +1818,7 @@ label.cta {
 }
 .tab {
   min-width: 0;
-  padding: 6px 2px 4px;
+  padding: 0 2px;
 }
 
 .sheet-body > * {
