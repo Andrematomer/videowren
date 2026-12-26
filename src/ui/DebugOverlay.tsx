@@ -44,6 +44,15 @@ export function DebugOverlay() {
     // which device and way of running this is, so two recordings can be told apart
     const ua = navigator.userAgent;
     const platform = `${/iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) && navigator.maxTouchPoints > 1 ? 'iPadOS' : /Mac/.test(ua) ? 'macOS' : 'other'} ${window.matchMedia('(display-mode: standalone)').matches ? 'app' : 'browser'}`;
+    // the safe areas of the screen (the notch, the home bar), read from the CSS env() values
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+    document.body.appendChild(probe);
+    const safe = () => {
+      const c = getComputedStyle(probe);
+      return { t: parseFloat(c.paddingTop) || 0, r: parseFloat(c.paddingRight) || 0, b: parseFloat(c.paddingBottom) || 0, l: parseFloat(c.paddingLeft) || 0 };
+    };
+    const rectOf = (q: string) => document.querySelector(q)?.getBoundingClientRect();
     const pts = new Map<number, Pt>();
     const lines: string[] = [];
     let touches = 0;
@@ -190,9 +199,26 @@ export function DebugOverlay() {
         if (p.down) n++;
       }
       g.globalAlpha = 1;
+      // where the safe areas are (red = top, blue = bottom, the home bar sits in it), and where the app and its tab bar end
+      const sf = safe();
+      g.fillStyle = 'rgba(255,60,60,0.28)';
+      g.fillRect(0, 0, innerWidth, sf.t);
+      g.fillStyle = 'rgba(60,140,255,0.32)';
+      g.fillRect(0, innerHeight - sf.b, innerWidth, sf.b);
+      const app = rectOf('.app');
+      const tab = rectOf('.tabbar');
+      g.lineWidth = 1;
+      g.strokeStyle = '#ff40ff';
+      if (app) g.strokeRect(app.left + 0.5, app.top + 0.5, app.width - 1, app.height - 1);
+      g.strokeStyle = '#00ff7f';
+      if (tab) g.strokeRect(tab.left + 0.5, tab.top + 0.5, tab.width - 1, tab.height - 1);
       // one line only: the newest event first, older ones after it (the line is cut on its right side)
       // each line is its own box, so the dark backdrop follows the shape of the text like subtitles (instead of one bar from edge to edge)
-      const texts = [`${platform} | ${n}p ${touches}t`, ...[...lines].reverse()];
+      const vv = window.visualViewport;
+      const app2 = rectOf('.app');
+      const tab2 = rectOf('.tabbar');
+      const screenLine = `win ${innerWidth}x${innerHeight} scr ${screen.width}x${screen.height} vv ${vv ? Math.round(vv.height) : '-'} safe t${sf.t} b${sf.b} l${sf.l} r${sf.r} | app ${app2 ? `${Math.round(app2.top)}-${Math.round(app2.bottom)}` : '-'} tabs ${tab2 ? `${Math.round(tab2.top)}-${Math.round(tab2.bottom)}` : '-'}`;
+      const texts = [`${platform} | ${n}p ${touches}t`, screenLine, ...[...lines].reverse()];
       out.replaceChildren(...texts.map((t) => {
         const d = document.createElement('div');
         const sp = document.createElement('span');
@@ -228,6 +254,7 @@ export function DebugOverlay() {
     say('S ' + last);
     return () => {
       cancelAnimationFrame(raf);
+      probe.remove();
       offState();
       mo.disconnect();
       offs.forEach((f) => f());

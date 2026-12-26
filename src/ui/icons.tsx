@@ -21,6 +21,18 @@ export const Plus = () => (
     <path d="M12 5v14M5 12h14" />
   </I>
 );
+export const ZoomIn = () => (
+  <I>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M20 20l-4.7-4.7M8.5 11h5M11 8.5v5" />
+  </I>
+);
+export const ZoomOut = () => (
+  <I>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M20 20l-4.7-4.7M8.5 11h5" />
+  </I>
+);
 export const Trim = () => (
   <I>
     <path d="M9 4H5v16h4M15 4h4v16h-4M12 9v6" />

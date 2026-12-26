@@ -63,6 +63,22 @@ function clear(): void {
   b.classList.remove('on');
 }
 
+/**
+ * The capsule lives inside the part of the preview that is rebuilt when the picked strip changes: a message set in the same moment as a pick or a
+ * let-go ("Next strip") would stay on the old, removed element. After the redraw the message is moved to the new one.
+ */
+function carryOver(b: HTMLElement, text: string): void {
+  const again = () => {
+    const n = el();
+    if (n && n !== b && minUntil > performance.now() && !isFine(n)) {
+      n.textContent = text;
+      n.classList.add('on');
+      queuePlace();
+    }
+  };
+  requestAnimationFrame(() => requestAnimationFrame(again));
+}
+
 /** a one-off message */
 export function say(text: string, ms = 1100): void {
   const b = el();
@@ -74,6 +90,7 @@ export function say(text: string, ms = 1100): void {
   clearTimeout(timer);
   minUntil = performance.now() + Math.min(ms, MIN_MS);
   timer = window.setTimeout(clear, ms);
+  carryOver(b, text);
 }
 
 /** a message that follows an action that is still going on: call again to change the text, `release()` when it ends */
@@ -93,6 +110,13 @@ export function release(): void {
   holding = false;
   clearTimeout(timer);
   timer = window.setTimeout(clear, Math.max(250, minUntil - performance.now()));
+}
+
+/** a held message ends at once (it no longer says what the finger is doing: the minimum display time does not apply) */
+export function dismiss(): void {
+  holding = false;
+  clearTimeout(timer);
+  clear();
 }
 
 /** the FINE label: stays until `endFine()` and nothing else may replace it */

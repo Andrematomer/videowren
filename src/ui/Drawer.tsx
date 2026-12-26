@@ -1,17 +1,19 @@
+import { InfoTip } from './InfoTip.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { NO_AFX, isAfx } from '../audiofx.ts';
 import { NO_FX, NO_GRADE, isFx } from '../layers.ts';
-import { clipAt, editText, getState, set, setSolidColor, setSpeed, targets, toggleValue, updateClip, useStore, type Tool } from '../store.ts';
+import { clipAt, editText, getState, set, setSolidColor, setSpeed, targets, toggleValue, updateClip, useStore, type TextLayoutPatch, type Tool } from '../store.ts';
 import { TEXT_FONTS, autoOutline } from '../text.ts';
 import { MAX_SPEED, MIN_SPEED, clipDuration, fmtTime } from '../timeline.ts';
-import type { Afx, Fx, Grade, MediaInfo } from '../types.ts';
+import { baseScale, outputSize } from '../geometry.ts';
+import type { Afx, Fx, Grade, MediaInfo, TextLayout } from '../types.ts';
 import { engine } from '../engine.ts';
 import { KEY_LABEL, hasKeyAt, sameKey, srcTime } from '../keys.ts';
 import type { KeyName } from '../types.ts';
 import { LevelBar } from './LevelBar.tsx';
 import { micLevel } from '../recorder.ts';
 import { ReplacePanel } from './ImportSheet.tsx';
-import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, FontIcon, OutlineIcon, DiamondIcon, SquarePlus } from './icons.tsx';
+import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, OutlineIcon, DiamondIcon, SquarePlus } from './icons.tsx';
 import { Slider } from './Slider.tsx';
 import { useSwap } from './swap.ts';
 
@@ -25,7 +27,6 @@ interface TabDef {
 const TABS: TabDef[] = [
   { key: 'replace', name: 'Replace', icon: () => <ReplaceIcon /> },
   { key: 'text', name: 'Text', icon: TextIcon },
-  { key: 'font', name: 'Font', icon: FontIcon },
   { key: 'color', name: 'Color', icon: () => <PaintBucket /> },
   { key: 'outline', name: 'Outline', icon: OutlineIcon },
   { key: 'appearance', name: 'Appearance', icon: () => <PaintBucket /> },
@@ -42,7 +43,7 @@ export function tabsFor(m: MediaInfo | undefined): Tool[] {
   return ['replace', ...tabsOf(m)];
 }
 function tabsOf(m: MediaInfo): Tool[] {
-  if (m.text !== undefined) return ['text', 'font', 'appearance', 'look', 'effects'];
+  if (m.text !== undefined) return ['text', 'appearance', 'look', 'effects'];
   if (m.solid !== undefined) return ['color', 'look', 'effects'];
   if (m.kind === 'image') return ['look', 'effects'];
   if (m.kind === 'audio') return ['speed', 'audio'];
@@ -69,7 +70,7 @@ export function TabBar() {
   const handles = useStore((s) => s.handles);
   // the clip's own tabs belong to edit mode; in select mode the tools of the project are offered
   const picked = !handles ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
-  const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !((k === 'font' || k === 'text') && picked.length > 1) && k !== 'replace');
+  const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !(k === 'text' && picked.length > 1) && k !== 'replace');
   const sig = picked.length === 0 ? 'project' : tabs.join() || 'none';
   const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig);
   const openSheet = (name: 'import' | 'help' | 'canvas' | 'settings' | 'export') => () => set({ sheet: sheet === name ? 'none' : name, drawer: null });
@@ -188,7 +189,6 @@ function TextField({ index, value }: { index: number; value: string }) {
           timer.current = window.setTimeout(() => void editText(index, { text: t.trim() ? t : ' ' }), 90);
         }}
       />
-      <p class="hint">Type here. A new line makes a new row of text.</p>
     </section>
   );
 }
@@ -207,6 +207,9 @@ export function Drawer() {
   // the outline slider follows the finger at once; the picture catches up and may lag behind, but the thumb never replays old positions
   const [ow, setOw] = useState<number | null>(null);
   const owSeq = useRef(0);
+  // the layout sliders of a text (size, line spacing, letter spacing) show the value being dragged while the picture is drawn again
+  const [lv, setLv] = useState<Partial<Record<'size' | 'line' | 'letter', number>>>({});
+  const lvSeq = useRef(0);
   const each = (fn: (i: number) => void) => (targets().length > 1 ? targets() : [index]).forEach(fn);
   // the panel stays for a moment after it is closed, so it can slide out
   const [last, setLast] = useState<Tool | null>(null);
@@ -329,21 +332,54 @@ export function Drawer() {
               ).then(() => owSeq.current === my && setOw(null));
             }} />, undefined, outlineWidth !== 14);
 
+  const lay: TextLayout = media.textLayout ?? {};
+  const boxed = !!lay.box;
+  const setLay = (patch: TextLayoutPatch) => void editText(index, { layout: patch });
+  const layNum = (k: 'size' | 'line' | 'letter', dflt: number) => lv[k] ?? lay[k] ?? dflt;
+  const slideLay = (k: 'size' | 'line' | 'letter', dflt: number, v: number) => {
+    const my = ++lvSeq.current;
+    setLv((o) => ({ ...o, [k]: v }));
+    void editText(index, { layout: { [k]: v === dflt ? null : v } }).then(() => lvSeq.current === my && setLv({}));
+  };
+  /** a text box starts as big as the words are now; words wider than the canvas get a smaller font so they wrap into a box that fits */
+  const toBox = () => {
+    const tb = media.textBox ?? { l: 0, t: 0, r: 0, b: 0 };
+    const unit = media.textScale ?? 1;
+    const size = lay.size ?? 120;
+    const lineH = size * 1.25 * (lay.line ?? 1);
+    const rows = (media.text ?? '').split('\n').length;
+    const out = outputSize(getState().project);
+    const px = baseScale(media.width, media.height, out.w, out.h) * unit * (clip?.view.zoom ?? 1); // canvas pixels per unit
+    const inkW = Math.ceil((media.width / unit) * (1 - tb.l - tb.r)) + 4;
+    const maxW = Math.max(120, Math.floor((out.w * 0.85) / px));
+    if (inkW <= maxW) return setLay({ box: { w: Math.max(120, inkW), h: Math.max(lineH, Math.round(rows * lineH)) } });
+    const hBox = Math.floor((out.h * 0.4) / px);
+    const f = Math.min(1, Math.sqrt((0.7 * maxW * hBox) / (inkW * rows * lineH)));
+    const nsize = Math.max(20, Math.round(size * f));
+    const lh = lineH * (nsize / size);
+    const wrapped = rows * Math.max(1, Math.ceil(((inkW * nsize) / size / maxW) * 1.15));
+    setLay({ box: { w: maxW, h: Math.max(Math.round(lh), Math.round(wrapped * lh)) }, size: nsize });
+  };
+  const layRow = (label: string, k: 'size' | 'line' | 'letter', dflt: number, min: number, max: number, step: number, fmt: (v: number) => string) =>
+    row(label, fmt(layNum(k, dflt)), () => slideLay(k, dflt, dflt), <Slider label={label} value={layNum(k, dflt)} min={min} max={max} step={step} fineStep={step / 4} valueText={fmt(layNum(k, dflt))} toast={fmt} onChange={(v) => slideLay(k, dflt, Math.round(v / step) * step)} />, undefined, layNum(k, dflt) !== dflt);
+
   return (
     <>
       <div class={`drawer ${leaving ? 'out' : ''}`} role="region" aria-label={`${tab} options`}>
         <div class={sw.cls}>
         <div class="drawer-head">
           <strong>{media.text ? `“${media.name}”` : media.name || 'Clip'}</strong>
+          {tab === 'text' && <InfoTip label="the text">Type in the box. A new line makes a new row of text. In a text box the handles on the picture change the box, the Size slider changes the letters, and words that do not fit are cut off with “…”.</InfoTip>}
+          {tab === 'audio' && <InfoTip label="the sound sliders">Hold a slider to hear the strip on its own, looped, with all of these settings. Tap a name to reset that slider.</InfoTip>}
+          {(tab === 'effects' || tab === 'look') && <InfoTip label="the sliders">Tap a name to reset that slider.</InfoTip>}
           <button class="x-close" onClick={() => set({ drawer: null })} aria-label="Close">
             ×
           </button>
         </div>
 
         {tab === 'text' && <TextField key={clip.id} index={index} value={media.text ?? ''} />}
-
-        {tab === 'font' && (
-          <section>
+        {tab === 'text' && (
+          <section class="font-pick">
             <div class="chips center" role="group" aria-label="Font">
               {TEXT_FONTS.map((f) => (
                 <button key={f.key} class={`chip ${f.key === (media.textFont ?? 'sans') ? 'on' : ''}`} style={{ fontFamily: f.css, fontWeight: f.weight }} aria-pressed={f.key === (media.textFont ?? 'sans')} onClick={() => each((i) => void editText(i, { font: f.key }))}>
@@ -351,6 +387,38 @@ export function Drawer() {
                 </button>
               ))}
             </div>
+          </section>
+        )}
+
+        {tab === 'text' && (
+          <section class="text-layout">
+            <div class="seg" role="group" aria-label="Type">
+              <button class={!boxed ? 'on' : ''} aria-pressed={!boxed} onClick={() => boxed && setLay({ box: null, valign: null })}>
+                Fit the text
+              </button>
+              <button class={boxed ? 'on' : ''} aria-pressed={boxed} onClick={() => !boxed && toBox()}>
+                Text box
+              </button>
+            </div>
+            <div class="seg" role="group" aria-label="Alignment">
+              {(['left', 'center', 'right', 'justify'] as const).map((a) => (
+                <button key={a} class={(lay.align ?? 'center') === a ? 'on' : ''} aria-pressed={(lay.align ?? 'center') === a} onClick={() => setLay({ align: a === 'center' ? null : a })}>
+                  {a === 'justify' ? 'Justify' : a[0]!.toUpperCase() + a.slice(1)}
+                </button>
+              ))}
+            </div>
+            {boxed && (
+              <div class="seg" role="group" aria-label="Vertical alignment">
+                {(['top', 'middle', 'bottom'] as const).map((a) => (
+                  <button key={a} class={(lay.valign ?? 'middle') === a ? 'on' : ''} aria-pressed={(lay.valign ?? 'middle') === a} onClick={() => setLay({ valign: a === 'middle' ? null : a })}>
+                    {a[0]!.toUpperCase() + a.slice(1)}
+                  </button>
+                ))}
+              </div>
+            )}
+            {boxed && layRow('Size', 'size', 120, 20, 400, 1, (v) => `${Math.round(v)}`)}
+            {layRow('Line', 'line', 1, 0.5, 2.5, 0.05, (v) => `${v.toFixed(2).replace(/0$/, '')}×`)}
+            {layRow('Letters', 'letter', 0, -10, 60, 1, (v) => `${Math.round(v)}`)}
           </section>
         )}
 
@@ -406,7 +474,6 @@ export function Drawer() {
             {afxRow('Echo', 'echo')}
             {afxRow('Distortion', 'distortion')}
             {afxRow('Muffle', 'muffle')}
-            <p class="hint">Hold a slider to hear the strip on its own, looped, with all of these settings. Tap a name to reset that slider.</p>
           </section>
         )}
 
@@ -418,7 +485,6 @@ export function Drawer() {
             {fxRow('Emboss', 'emboss', true)}
             {fxRow('Color split', 'chroma', true)}
             {fxRow('Deepfry', 'deepfry')}
-            <p class="hint">Tap a name to reset that slider.</p>
           </section>
         )}
 
@@ -430,7 +496,6 @@ export function Drawer() {
             {gradeRow('Saturation', 'saturation')}
             {gradeRow('Warmth', 'warmth')}
             {gradeRow('Hue', 'hue')}
-            <p class="hint">Tap a name to reset that slider.</p>
           </section>
         )}
         </div>

@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
+import { InfoTip } from './InfoTip.tsx';
 
 /** A heading that folds its explanation open and shut (with a short slide). The controls stay visible. */
 export function Fold({ title, hint, children }: { title: string; hint: ComponentChildren; children?: ComponentChildren }) {
@@ -38,12 +39,14 @@ export function Collapse({ title, children, open: ctl, onToggle }: { title: stri
   );
 }
 
-/** A heading with its explanation and controls, always open (settings and the like have no accordions). */
+/** A heading with its controls, always open (settings and the like have no accordions). Its explanation is behind a ⓘ in the title. */
 export function Plain({ title, hint, children }: { title: string; hint?: ComponentChildren; children?: ComponentChildren }) {
   return (
     <section>
-      <h3>{title}</h3>
-      {hint && <p class="hint">{hint}</p>}
+      <h3>
+        {title}
+        {hint && <InfoTip label={title}>{hint}</InfoTip>}
+      </h3>
       {children}
     </section>
   );

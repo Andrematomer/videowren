@@ -66,17 +66,18 @@ export async function startExport(): Promise<'same' | 'run'> {
     if (v.width !== w || v.height !== h) (v.width = w), (v.height = h);
     v.getContext('2d')?.drawImage(c, 0, 0, w, h);
   };
+  const time = (t: number) => set({ playhead: t }); // sound only: the line travels along the timeline, there is no picture to show
   toast('Keep this app open until it is done. The screen stays on.', undefined, 4500);
   set({ exporting: true, sheet: 'none', drawer: null, exportProgress: { part: 1, parts: 1, frame: 0, frames: 1 } });
   try {
     let result: ExportResult;
     try {
-      result = await exportProject(getState().project, blobFor, progress, abort.signal, frame);
+      result = await exportProject(getState().project, blobFor, progress, abort.signal, frame, time);
     } catch (e) {
       // Safari: "The object can not be found here" = a stale file handle. Reload the files and try once more.
       if (e instanceof DOMException && e.name === 'NotFoundError') {
         await reloadMedia();
-        result = await exportProject(getState().project, blobFor, progress, abort.signal, frame);
+        result = await exportProject(getState().project, blobFor, progress, abort.signal, frame, time);
       } else throw e;
     }
     outcome = { name: 'done', result };

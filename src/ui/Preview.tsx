@@ -4,7 +4,7 @@ import { endFine as hudEndFine, hide, hold, release as releaseHud, say, startFin
 import { type Rect, baseScale, clampView, fitSegment, shownBox, tapCell, clampZoom, dragView, fitZoom, normAngle, outputSize, pinchView, snapEightCropped, snapView, snapViewCropped, type Pt } from '../geometry.ts';
 import { resolveClip } from '../keys.ts';
 import { setExportCanvas } from '../exportRun.ts';
-import { DOUBLE_MS, clipAt, selectionHere, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
+import { DOUBLE_MS, clipAt, editText, selectionHere, resetTransform, deselect, getState, selectClip, set, setCrop, setMulti, setViews, toggleMulti, updateClip, useStore } from '../store.ts';
 /** A touch point inside an element, in the element's own pixels (`r` is its bounding box). */
 const localPoint = (r: DOMRect, cx: number, cy: number): { x: number; y: number } => ({ x: cx - r.left, y: cy - r.top });
 import { activeAt, fmtTime, totalOf } from '../timeline.ts';
@@ -99,7 +99,7 @@ export function Preview() {
     <div class="stage" ref={wrap} onClick={(e) => e.target === e.currentTarget && deselect()}>
       <div class="frame" style={{ width: `${box.w}px`, height: `${box.h}px` }}>
         <canvas ref={canvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} />
-        {exporting && <canvas class="export-frame" ref={setExportCanvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} />}
+        {exporting && project.settings.video !== false && <canvas class="export-frame" ref={setExportCanvas} style={{ width: `${box.w}px`, height: `${box.h}px` }} />}
         {box.w > 0 && <Gestures boxW={box.w} boxH={box.h} />}
         {box.w > 0 && clip && media && here && <TransformBox boxW={box.w} boxH={box.h} />}
         {box.w > 0 && <GroupBox boxW={box.w} boxH={box.h} />}
@@ -310,7 +310,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const gm = groupMembers();
     groupBase.current = gm.length ? gm.map((i) => ({ i, v: groupLive.current?.find(([j]) => j === i)?.[1] ?? clipAt(getState(), i)!.view })) : null;
     arm.current = new Map(pts.current);
-    if (!editRegion.current && getState().handles && getState().multi.length === 0 && c.media.solid === undefined && c.media.text === undefined && c.media.kind !== 'audio' && !c.media.adjust) {
+    if (!editRegion.current && getState().handles && getState().multi.length === 0 && c.media.solid === undefined && c.media.kind !== 'audio' && !c.media.adjust) {
       const k = inkCrop(c.clip, c.media) ?? { l: 0, t: 0, r: 0, b: 0 };
       const { boxW: W, boxH: H } = sizes.current;
       const sc = baseScale(c.media.width, c.media.height, W, H) * c.clip.view.zoom;
@@ -598,14 +598,8 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     if (i < 0) return deselect();
     if (st0.multi.length > 0) return toggleMulti(i);
     if (i !== st0.selected) return void (selectClip(i, { keepPlayhead: true }), zoomToStrip(i));
-    const m0 = clipAt(st0, i) && st0.project.media[clipAt(st0, i)!.mediaId];
-    if (m0 && m0.text !== undefined) {
-      // a text: tapping it again goes to edit mode like any picture and opens its Text tab (typing happens there: iOS would move the caret
-      // instead of selecting when a text is tapped while typing on the picture)
-      if (st0.handles) return void set({ handles: false, drawer: null });
-      return void set({ handles: true, drawer: 'text', tool: 'text' });
-    }
-    // tapping the picked picture again switches between select mode and edit mode (the strip in the timeline does the same)
+    // tapping the picked strip again switches between select mode and edit mode (the strip in the timeline does the same); a text is cropped like a picture
+    // (typing happens in the Text tab, never on the picture: iOS would move the caret instead of selecting)
     set({ handles: !st0.handles });
   };
   /** a finger held still on empty canvas or on a strip that is not the picked one starts (or grows) a multi-selection */
@@ -791,7 +785,6 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const b = base.current;
     const c = current();
     if (!b || !c) return;
-    if (c.media.text !== undefined && getState().handles) return; // typing in a text: it cannot be moved or scaled, only in select mode
     if (!fine.current) {
       // any finger moving more than a wobble restarts the hold timer
       for (const [id, p] of pts.current) {
@@ -1343,7 +1336,7 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   const selected = useStore((s) => s.selected);
   const clip = useStore((s) => clipAt(s, s.selected));
   const media = useStore((s) => (s.project.clips[s.selected] ? s.project.media[s.project.clips[s.selected]!.mediaId] : undefined));
-  const editing = editMode && media?.text === undefined;
+  const editing = editMode;
   const [drag, setDrag] = useState<{ view: View; crop: Crop } | null>(null);
   const [quiet, setQuiet] = useState(quietNow());
   // while fingers work on the picture the outline stays and follows it; only the handles step aside
@@ -1368,7 +1361,7 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
   }, []);
   const dragFrame = useRef(0);
   const dragLast = useRef<{ view: View; crop: Crop } | null>(null);
-  const st = useRef<{ id: number; h: Handle; p0: Pt; raw0: Pt; off: Pt; moved: boolean; view0: View; crop0: Crop; last: Pt; anchor: Pt; fineRaw: Pt; fineEff: Pt; fine: boolean; timer: number; frame: HTMLElement | null; edit: boolean } | null>(null);
+  const st = useRef<{ id: number; h: Handle; p0: Pt; raw0: Pt; off: Pt; moved: boolean; view0: View; crop0: Crop; last: Pt; anchor: Pt; fineRaw: Pt; fineEff: Pt; fine: boolean; timer: number; frame: HTMLElement | null; edit: boolean; resize?: { w0: number; h0: number; unit: number } } | null>(null);
 
   const endFine = () => {
     const d = st.current;
@@ -1458,7 +1451,10 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
     const p0 = { x: pos[h].x, y: pos[h].y };
     const off = { x: p0.x - raw0.x, y: p0.y - raw0.y };
     const frameEl = (e.currentTarget as HTMLElement).parentElement;
-    const d = { id: e.pointerId, h, p0, raw0, off, moved: false, view0: clip.view, crop0: crop, last: p0, anchor: p0, fineRaw: p0, fineEff: p0, fine: false, timer: 0, frame: frameEl, edit: editing };
+    const lb = media.textLayout?.box;
+    // a text box in select mode: the handles change the box (the letters keep their size), not the zoom
+    const resize = !editing && lb && h !== 'rot' ? { w0: lb.w, h0: lb.h, unit: baseScale(media.width, media.height, W, H) * (media.textScale ?? 1) * clip.view.zoom } : undefined;
+    const d = { id: e.pointerId, h, p0, raw0, off, moved: false, view0: clip.view, crop0: crop, last: p0, anchor: p0, fineRaw: p0, fineEff: p0, fine: false, timer: 0, frame: frameEl, edit: editing, resize };
     st.current = d;
     // hold still on a handle and it moves ten times slower, for exact work
     const arm = () => {
@@ -1632,10 +1628,40 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
     return { view: v0, crop: c0 };
   };
 
+  /** the handles of a text box: the box grows or shrinks on the side(s) being pulled, the opposite side stays where it is */
+  const resizeBox = (e: PointerEvent) => {
+    const d = st.current!;
+    const r = d.resize!;
+    const P = point(e);
+    const a0 = (d.view0.rot * Math.PI) / 180;
+    const co = Math.cos(a0);
+    const si = Math.sin(a0);
+    const dx = P.x - d.p0.x;
+    const dy = P.y - d.p0.y;
+    const lx = dx * co + dy * si;
+    const ly = -dx * si + dy * co;
+    const clampU = (v: number) => Math.max(40, Math.min(4000, Math.round(v)));
+    let w = r.w0;
+    let h = r.h0;
+    if (d.h.includes('r')) w = clampU(r.w0 + lx / r.unit);
+    else if (d.h.includes('l')) w = clampU(r.w0 - lx / r.unit);
+    if (d.h.includes('b')) h = clampU(r.h0 + ly / r.unit);
+    else if (d.h.includes('t')) h = clampU(r.h0 - ly / r.unit);
+    const sx = d.h.includes('r') ? 1 : d.h.includes('l') ? -1 : 0;
+    const sy = d.h.includes('b') ? 1 : d.h.includes('t') ? -1 : 0;
+    const mx = (sx * (w - r.w0) * r.unit) / 2;
+    const my = (sy * (h - r.h0) * r.unit) / 2;
+    const cx = W / 2 + d.view0.x * W + mx * co - my * si;
+    const cy = H / 2 + d.view0.y * H + mx * si + my * co;
+    hold(`Box ${w} × ${h}`);
+    void editText(selected, { layout: { box: { w, h } }, at: { x: (cx - W / 2) / W, y: (cy - H / 2) / H } });
+  };
+
   // pointer events come faster than the screen draws (a mouse or pen can send several hundred a second): the picture is redrawn
   // once per frame with the latest position, as the finger gestures do. Drawing a long, large video on every event made the handles lag.
   const move = (e: PointerEvent) => {
     if (!st.current || st.current.id !== e.pointerId) return;
+    if (st.current.resize) return void resizeBox(e);
     const r = solve(e);
     engine.live = { index: selected, view: r.view };
     engine.cropLive = { index: selected, crop: r.crop };
@@ -1657,6 +1683,16 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
     if (!d || d.id !== e.pointerId) return;
     // a tap changes nothing by itself (and must not write the old transform back over what a double tap just did)
     const tapped = e.type === 'pointerup' && Math.hypot(d.last.x - d.p0.x, d.last.y - d.p0.y) < 8;
+    if (d.resize) {
+      // the box was changed while dragging; the last position goes in now
+      if (e.type === 'pointerup' && !tapped) resizeBox(e);
+      else if (tapped) handleTapped();
+      showLines(d.frame, null, null);
+      endFine();
+      st.current = null;
+      releaseHud();
+      return;
+    }
     const r = e.type === 'pointerup' && !tapped ? solve(e) : { view: d.view0, crop: d.crop0 };
     if (tapped) handleTapped();
     cancelAnimationFrame(dragFrame.current);

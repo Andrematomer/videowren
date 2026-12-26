@@ -154,10 +154,24 @@ async function renderPartAudio(
   fps: number,
   sampleRate: number,
   signal: AbortSignal,
+  /** where on the timeline the sound being decoded is (only moves forward); called now and then */
+  onTime?: (t: number) => void,
 ): Promise<AudioBuffer> {
   const seconds = (part.endFrame - part.startFrame) / fps;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.round(seconds * sampleRate)), sampleRate);
-  for (let i = 0; i < clips.length; i++) {
+  let reached = part.start;
+  let lastTick = 0;
+  const tick = async (t: number) => {
+    reached = Math.max(reached, Math.min(part.end, t));
+    const now = performance.now();
+    if (!onTime || now - lastTick < 120) return;
+    lastTick = now;
+    onTime(reached);
+    await new Promise((r) => setTimeout(r, 0)); // let the screen update
+  };
+  // the line on the timeline should travel from left to right, so the clips are taken in the order they start
+  const order = clips.map((_, i) => i).sort((a, b) => clips[a]!.at - clips[b]!.at);
+  for (const i of order) {
     const clip = clips[i]!;
     const s = srcs.get(clip.mediaId);
     if (!s?.at || neverLoud(clip)) continue;
@@ -173,6 +187,7 @@ async function renderPartAudio(
     const chans = Array.from({ length: chCount }, () => new Float32Array(len));
     for await (const { buffer, timestamp } of new AudioBufferSink(s.at).buffers(srcStart, srcEnd)) {
       if (signal.aborted) throw abortError();
+      await tick(Math.min(outEnd, outStart + (timestamp + buffer.duration - srcStart) / Math.max(0.01, clip.speed)));
       const off = Math.round((timestamp - srcStart) * rate);
       for (let c = 0; c < chCount; c++) {
         const data = buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1));
@@ -208,6 +223,8 @@ async function renderPartAudio(
     } else node.connect(ctx.destination);
     node.start(Math.max(0, outStart - part.start));
   }
+  reached = part.end;
+  onTime?.(part.end); // all the sound is read; what is left is mixing it
   return ctx.startRendering();
 }
 
@@ -224,6 +241,8 @@ export async function exportProject(
   signal: AbortSignal,
   /** called now and then with the picture just rendered and its time on the timeline (the editor shows it) */
   onFrame?: (canvas: HTMLCanvasElement, t: number) => void,
+  /** sound only: called now and then with the time on the timeline that has been rendered (there is no picture to show) */
+  onTime?: (t: number) => void,
 ): Promise<ExportResult> {
   if (typeof VideoEncoder === 'undefined') {
     throw new FriendlyError("This browser can't save videos. Please update it, or use a recent Chrome, Edge or Safari.");
@@ -374,16 +393,28 @@ export async function exportProject(
         }
         await closeReaders();
         vs?.close();
-        if (!withVideo) {
-          framesDone += frames;
-          onProgress({ part: pi + 1, parts: parts.length, frame: framesDone, frames: totalFrames });
-        }
         if (!withVideo && !(as && plan)) throw new FriendlyError('There is no sound to export.');
         if (as && plan) {
-          const mix = await renderPartAudio(srcs, clips, part, fps, plan.sampleRate, signal);
+          const span = Math.max(1e-6, part.end - part.start);
+          const mix = await renderPartAudio(
+            srcs,
+            clips,
+            part,
+            fps,
+            plan.sampleRate,
+            signal,
+            withVideo
+              ? undefined
+              : (t) => {
+                  // the sound is the whole job here, so the bar follows the decoding (the last tenth is mixing and encoding)
+                  onProgress({ part: pi + 1, parts: parts.length, frame: framesDone + Math.round(frames * 0.9 * Math.min(1, (t - part.start) / span)), frames: totalFrames });
+                  onTime?.(t);
+                },
+          );
           await as.add(mix);
           as.close();
         }
+        if (!withVideo) framesDone += frames;
         await output.finalize();
       } catch (e) {
         await closeReaders();

@@ -1,3 +1,4 @@
+import { InfoTip } from './InfoTip.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ExportResult } from '../exporter.ts';
 import { startExport, takeOutcome, type ExportOutcome } from '../exportRun.ts';
@@ -70,7 +71,7 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
   const setN = (patch: Partial<ExportSettings>) => setSettings(patch);
 
   return (
-    <Sheet title={phase.name === 'done' ? 'Your videos' : 'Export'} onClose={close}>
+    <Sheet title={phase.name === 'done' ? (phase.result.parts.every((p) => p.name.endsWith('.m4a')) ? 'Your audio' : 'Your videos') : 'Export'} onClose={close}>
       {phase.name === 'setup' && (
         <>
           <section>
@@ -79,15 +80,20 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
           </section>
           <section>
             <h3>Contents</h3>
-            <label class="sw-row">
-              <span>Include video</span>
-              <input type="checkbox" role="switch" class="sw" checked={s.video !== false} onChange={(e) => setN({ video: (e.currentTarget as HTMLInputElement).checked })} />
-            </label>
-            <label class="sw-row">
-              <span>Include audio</span>
-              <input type="checkbox" role="switch" class="sw" checked={s.audio !== false} onChange={(e) => setN({ audio: (e.currentTarget as HTMLInputElement).checked })} />
-            </label>
-            <p class="hint">Video off makes a sound-only file (.m4a). Audio off makes a silent video. With both off there is nothing to export.</p>
+            <div class="sw-pair">
+              <label class="sw-row">
+                <span>
+                  Video<InfoTip label="video">Off makes a sound-only file (.m4a).</InfoTip>
+                </span>
+                <input type="checkbox" role="switch" class="sw" checked={s.video !== false} onChange={(e) => setN({ video: (e.currentTarget as HTMLInputElement).checked })} />
+              </label>
+              <label class="sw-row">
+                <span>
+                  Audio<InfoTip label="audio">Off makes a silent video. With both off there is nothing to export.</InfoTip>
+                </span>
+                <input type="checkbox" role="switch" class="sw" checked={s.audio !== false} onChange={(e) => setN({ audio: (e.currentTarget as HTMLInputElement).checked })} />
+              </label>
+            </div>
           </section>
           <section>
             <h3>Split into files</h3>
@@ -125,13 +131,6 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
               </label>
             )}
             <PartsBar parts={parts} total={total} />
-          </section>
-
-          <section>
-            <h3>Size</h3>
-            <p class="hint num">
-              {size.w}×{size.h} (change it in the Project tab)
-            </p>
           </section>
 
           <section>
@@ -237,7 +236,7 @@ function Done({ result, note, setNote, onBack }: { result: ExportResult; note: s
   // app can reach the gallery, and it avoids the browser's own download viewer, which traps iPhone home-screen apps.
   // Computers: one button that downloads. Sharing stays available as a small second choice where the system has it.
   const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: parts.map((p) => new File([p.blob], p.name, { type: 'video/mp4' })) });
+  const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: parts.map((p) => new File([p.blob], p.name, { type: p.blob.type || 'video/mp4' })) });
   const viaSheet = phone && canShare;
 
   const download = () => {
@@ -286,7 +285,12 @@ function Done({ result, note, setNote, onBack }: { result: ExportResult; note: s
         </p>
       ))}
       {note && <p class="hint">{note}</p>}
-      {viaSheet && <p class="hint">In the sheet, choose Save Video for your gallery or Save to Files. Sharing again adds copies.</p>}
+      {viaSheet && (
+        <div class="tip-line">
+          Saving to your gallery
+          <InfoTip label="saving">In the sheet, choose Save Video for your gallery or Save to Files. Sharing again adds copies.</InfoTip>
+        </div>
+      )}
       {shared > 0 && (
         <p class="ok" role="status">
           <Check /> Sent to the share sheet{shared > 1 ? ` (${shared} times)` : ''}.

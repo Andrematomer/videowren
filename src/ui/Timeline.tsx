@@ -3,10 +3,10 @@ import { createPortal } from 'preact/compat';
 import { keyOf } from '../bake.ts';
 import { engine } from '../engine.ts';
 import { thumbUrl } from '../media.ts';
-import { hold, release as releaseHud, say } from '../hud.ts';
+import { dismiss as dismissHud, hold, release as releaseHud, say } from '../hud.ts';
 import { SIDE_BAR, SIDE_TABS, useSide } from '../layout.ts';
 import { cancelExport } from '../exportRun.ts';
-import { copyClips, hasCopied, pasteCopied, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, duplicateShift, getState, groupOf, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetClips, stackClips, selectClip, selectionHere, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXfPicked, undo, updateClip, useStore } from '../store.ts';
+import { copyClips, hasCopied, pasteCopied, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, duplicateShift, getState, groupOf, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetClips, stackClips, selectClip, keyHere, hasTransform, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXfPicked, undo, updateClip, useStore } from '../store.ts';
 import { KEY_LABEL, allKeyTimes, animatedRows, hasKeyAt, hasKeys, rowTimes, sameKey, srcTime, tlTime } from '../keys.ts';
 import { PEAKS_PER_SEC } from '../wave.ts';
 import { MIN_CLIP, activeAt, optimizeLanes, clipDuration, clipEnd, fmtTime, fmtTimecode, gapAt, laneRemovable, stackTracks, totalOf } from '../timeline.ts';
@@ -15,7 +15,7 @@ import { aim, showDropPreview, whereAt } from '../dropAim.ts';
 import { endTake, playTake, recordingSeconds } from '../recorder.ts';
 import { fitFill } from './Preview.tsx';
 import { Pie } from './Pie.tsx';
-import { ArrowLeft, ArrowRight, DiamondIcon, ReplaceIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, Undo, VolumeOff, VolumeOn, Close } from './icons.tsx';
+import { ArrowLeft, ArrowRight, DiamondIcon, ReplaceIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, Undo, VolumeOff, VolumeOn, Close, ZoomIn, ZoomOut } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
 import { outputSize } from '../geometry.ts';
 
@@ -39,6 +39,82 @@ interface CarryCard {
   lead: boolean;
 }
 const DROP_LABEL: Record<string, string> = { replace: 'Replace', delete: 'Delete', duplicate: 'Duplicate', reset: 'Reset' };
+
+/**
+ * Buttons that belong together share one capsule. The one being pressed pulls the capsule towards its own side: that end swells and the other
+ * end narrows (a middle button just swells the whole capsule). The data attribute is set straight on the element, so a tap costs no render.
+ */
+function BarGroup({ label, two, children }: { label: string; two?: boolean; children: preact.ComponentChildren }) {
+  const pressDown = (e: PointerEvent) => {
+    const g = e.currentTarget as HTMLElement;
+    const b = (e.target as Element).closest('button') as HTMLButtonElement | null;
+    if (!b || b.disabled || b.parentElement !== g) return;
+    const kids = [...g.children];
+    const i = kids.indexOf(b);
+    g.dataset.press = i === 0 ? 'first' : i === kids.length - 1 ? 'last' : 'mid';
+    const t0 = performance.now();
+    const end = () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      // a quick tap still shows the swell
+      setTimeout(() => delete g.dataset.press, Math.max(0, 120 - (performance.now() - t0)));
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+  return (
+    <div class={`tl-grp ${two ? 'two' : ''}`} role="group" aria-label={label} onPointerDown={pressDown}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * While a strip is carried the middle bar is gone; its four places to let go of the strip sit on the preview instead, as round outlined buttons in
+ * the lower part of it (like the delete button of an Instagram story). The one under the finger grows. The layer follows the preview on every frame
+ * (the panes slide while the timeline grows), and the buttons are found by the timeline with elementFromPoint.
+ */
+function DropTargets({ opt, noReplace }: { opt: string | null; noReplace: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    let raf = 0;
+    const place = () => {
+      const el = box.current;
+      const stage = document.querySelector('.stage');
+      if (el && stage) {
+        const r = stage.getBoundingClientRect();
+        el.style.left = `${r.left}px`;
+        el.style.top = `${r.top}px`;
+        el.style.width = `${r.width}px`;
+        el.style.height = `${r.height}px`;
+        // four circles side by side, smaller when the preview is narrow
+        el.style.setProperty('--dsz', `${Math.round(Math.max(34, Math.min(54, (r.width - 56) / 4.6)))}px`);
+      }
+      raf = requestAnimationFrame(place);
+    };
+    place();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const items: [string, preact.JSX.Element][] = [
+    ['replace', <ReplaceIcon />],
+    ['delete', <Trash />],
+    ['duplicate', <Copy />],
+    ['reset', <RotateL />],
+  ];
+  return createPortal(
+    <div class="drop-layer" ref={box}>
+      <div class="drop-hint">{opt ? DROP_LABEL[opt] : 'Drag here'}</div>
+      <div class="drop-row" role="presentation">
+        {items.map(([key, icon]) => (
+          <div key={key} data-drop={key} title={DROP_LABEL[key]} class={`drop-opt ${key === 'delete' ? 'danger' : ''} ${opt === key ? 'on' : ''} ${key === 'replace' && noReplace ? 'off' : ''}`}>
+            {icon}
+          </div>
+        ))}
+      </div>
+    </div>,
+    document.body,
+  );
+}
 const RULER = 22;
 const SNAP_PX = 8;
 const MIN_PPS = 0.5; // about ten minutes across a phone screen
@@ -159,7 +235,7 @@ export function Timeline() {
   const slipTimer = useRef(0);
   const [viewW, setViewW] = useState(360);
   const scroller = useRef<HTMLDivElement>(null);
-  const st = useRef<{ id: number; i: number; x0: number; y0: number; x: number; y: number; at0: number; track0: number; scroll0: number; scrollTop0: number; timer: number; active: boolean; raf: number; grab?: number; edge?: 'top' | 'bottom' | null; edgeAt?: number; stage?: boolean; pvAt?: number; opt?: string | null; toast?: string } | null>(null);
+  const st = useRef<{ id: number; i: number; x0: number; y0: number; x: number; y: number; at0: number; track0: number; scroll0: number; scrollTop0: number; timer: number; active: boolean; raf: number; grab?: number; edge?: 'top' | 'bottom' | null; edgeAt?: number; stage?: boolean; pvAt?: number; opt?: string | null; toast?: string; rl?: number } | null>(null);
   const swallow = useRef(false);
 
   const prefRow = useStore((s) => s.prefs.rowScale);
@@ -433,8 +509,23 @@ export function Timeline() {
     const loop = () => {
       const el = scroller.current;
       if (el) {
-        const t = el.getBoundingClientRect().top;
+        const box = el.getBoundingClientRect();
+        const L0 = live.current;
+        const t = box.top;
         setVTop((v) => (Math.abs(v - t) < 0.5 ? v : t));
+        // Left-right layout: the timeline also grows to the left (the middle bar's column goes away), so its left edge moves. The strip stays under the finger,
+        // and the lanes stay where they were on the screen as far as the scroll position allows
+        const sd = st.current;
+        if (sd && sd.active) {
+          const o = box.left + L0.padL; // where time 0 is on the screen when not scrolled (the yellow line stays a quarter of the way in, so it moves with the width)
+          if (sd.rl === undefined) sd.rl = o;
+          const dl = o - sd.rl;
+          if (Math.abs(dl) > 0.01) {
+            sd.rl = o;
+            el.scrollLeft = Math.max(0, el.scrollLeft + dl);
+            sd.scroll0 += dl;
+          }
+        }
         const an = anchor.current;
         const L = live.current;
         // more lanes than fit: the lane is kept under the finger by scrolling instead
@@ -499,6 +590,32 @@ export function Timeline() {
     glideTime(c.at, null);
   };
 
+  /** the zoom buttons and the + / - keys: one step in or out, around the yellow line */
+  const zoomStep = (dir: number) => {
+    const p0 = live.current.pps;
+    const p1 = Math.max(MIN_PPS, Math.min(MAX_PPS, p0 * (dir > 0 ? 1.5 : 1 / 1.5)));
+    if (Math.abs(p1 - p0) > 1e-6) glideTime(getState().playhead, p1);
+  };
+  const zoomStepRef = useRef(zoomStep);
+  zoomStepRef.current = zoomStep;
+  useEffect(() => {
+    const z = (e: Event) => zoomStepRef.current((e as CustomEvent<{ dir: number }>).detail.dir);
+    window.addEventListener('pc-tl-zoom', z);
+    return () => window.removeEventListener('pc-tl-zoom', z);
+  }, []);
+  // the zoom buttons come after undo and redo when the middle bar has room for them
+  const tlRoot = useRef<HTMLDivElement>(null);
+  const [zoomRoom, setZoomRoom] = useState(false);
+  useEffect(() => {
+    const bar = tlRoot.current?.querySelector('.tl-bar') as HTMLElement | null;
+    if (!bar) return;
+    const check = () => setZoomRoom(bar.closest('.app.side') ? bar.clientHeight >= (innerHeight <= 430 ? 410 : 480) : bar.clientWidth >= 480);
+    const ro = new ResizeObserver(check);
+    ro.observe(bar);
+    check();
+    return () => ro.disconnect();
+  }, [exporting, micOn]);
+
   // the person scrolled: the position follows (one preview refresh per frame at most)
   const seekFrame = useRef(0);
   const pinching = useRef(false);
@@ -542,9 +659,9 @@ export function Timeline() {
       for (const c of live.current.clips) {
         for (const e of [c.at, c.at + clipDuration(c)]) if (Math.abs(e - t) < best) (best = Math.abs(e - t)), (hit = e);
       }
-      // in edit mode the keys of the picked strip pull the line too
-      const sc = g0.handles && g0.multi.length === 0 ? live.current.clips[g0.selected] : undefined;
-      if (sc) {
+      // the keys of the picked strips pull the line too (the keys are drawn on exactly those strips)
+      const picked = g0.multi.length > 0 ? live.current.clips.filter((c) => g0.multi.includes(c.id)) : g0.selected >= 0 && live.current.clips[g0.selected] ? [live.current.clips[g0.selected]!] : [];
+      for (const sc of picked) {
         for (const kt of allKeyTimes(sc)) {
           const e = tlTime(sc, kt);
           if (e >= sc.at && e <= clipEnd(sc) && Math.abs(e - t) < best) (best = Math.abs(e - t)), (hit = e);
@@ -665,14 +782,14 @@ export function Timeline() {
       trail = [];
     };
     // a mouse has no touch scrolling: drag sideways to seek, up or down to zoom (same rule as a finger)
-    let pm: { id: number; x: number; left: number; top: number; y: number; pps0: number; axis: 'x' | 'y' | null; scrollY: boolean; onStrip: boolean } | null = null;
+    let pm: { id: number; x: number; left: number; top: number; y: number; pps0: number; axis: 'x' | 'y' | 'free' | null; onStrip: boolean } | null = null;
     const mDown = (e: PointerEvent) => {
       const onStrip = !!(e.target as Element).closest('.strip-clip');
       if ((e.pointerType !== 'mouse' && e.pointerType !== 'pen') || e.button !== 0 || (e.target as Element).closest('.trim-h, .tl-ruler') || (!onStrip && (e.target as Element).closest('button'))) return;
       touching.current = true;
       engine.holding = true;
       clearTimeout(settle.current);
-      pm = { id: e.pointerId, x: e.clientX, left: el.scrollLeft, top: el.scrollTop, y: e.clientY, pps0: live.current.pps, axis: null, scrollY: false, onStrip };
+      pm = { id: e.pointerId, x: e.clientX, left: el.scrollLeft, top: el.scrollTop, y: e.clientY, pps0: live.current.pps, axis: null, onStrip };
     };
     const mMove = (e: PointerEvent) => {
       if (!pm || pm.id !== e.pointerId) return;
@@ -684,15 +801,16 @@ export function Timeline() {
       const dy = e.clientY - pm.y;
       if (pm.axis === null) {
         if (Math.hypot(dx, dy) < 8) return;
-        pm.axis = Math.abs(dy) > Math.abs(dx) * 1.2 ? 'y' : 'x';
-        // same rule as a finger: with more layers than fit, up and down scrolls the layers; otherwise it zooms
-        pm.scrollY = pm.axis === 'y' && el.scrollHeight > el.clientHeight + 2;
+        // with more layers than fit the drag moves the timeline freely, sideways to seek and up or down to scroll the layers at the same time
+        // (like a finger); otherwise it is locked to its first direction: sideways seeks, up or down zooms
+        const vert = Math.abs(dy) > Math.abs(dx) * 1.2;
+        pm.axis = el.scrollHeight > el.clientHeight + 2 ? 'free' : vert ? 'y' : 'x';
         // on the picture of a strip that is open for editing a sideways drag slides the picture inside it; on any other strip it moves the
         // timeline like a finger does (picking the strip up needs a hold)
-        if (pm.onStrip && pm.axis === 'x' && slipRef.current) return void (pm = null);
+        if (pm.onStrip && !vert && slipRef.current) return void (pm = null);
         // the timeline takes the pointer now, the strip under it will not hear another move: its pick-up timer must not fire (a scroll is not a hold)
         if (st.current && !st.current.active) (clearTimeout(st.current.timer), (st.current = null));
-        if (pm.axis === 'y' && slipRef.current && !slipRef.current.active) (clearTimeout(slipTimer.current), (slipRef.current = null));
+        if (vert && slipRef.current && !slipRef.current.active) (clearTimeout(slipTimer.current), (slipRef.current = null));
         if (boxRef.current) (clearTimeout(boxRef.current.timer), (boxRef.current = null));
         swallow.current = true;
         try {
@@ -701,9 +819,9 @@ export function Timeline() {
           /* gone */
         }
       }
-      if (pm.axis === 'x') el.scrollLeft = pm.left - dx;
-      else if (pm.scrollY) el.scrollTop = pm.top - dy;
-      else {
+      if (pm.axis === 'x' || pm.axis === 'free') el.scrollLeft = pm.left - dx;
+      if (pm.axis === 'free') el.scrollTop = pm.top - dy;
+      else if (pm.axis === 'y') {
         pinching.current = true;
         setPps(Math.max(MIN_PPS, Math.min(MAX_PPS, pm.pps0 * Math.exp(-dy / 140))));
       }
@@ -973,7 +1091,7 @@ export function Timeline() {
     }
     moveTick.current(sn.guide);
     // carried up over the preview: it would go to the yellow line on a layer of its own (the same outline as a card from the Import tab)
-    const onStage = (side || s.y < r.top - 4) && !!whereAt(s.x, s.y).stage;
+    const onStage = !s.opt && (side || s.y < r.top - 4) && !!whereAt(s.x, s.y).stage;
     // over the middle bar (or anywhere else outside the lanes and the preview): the strips are free cards that follow the finger
     const floating = above && !onStage;
     if (floating) {
@@ -1015,10 +1133,11 @@ export function Timeline() {
     } else if (onStage) setFly({ x: s.x, y: s.y });
     {
       // the name of what the strip is over follows the finger
-      const label = onStage ? 'Stack at the yellow line' : s.opt ? DROP_LABEL[s.opt] : '';
+      const label = onStage ? 'Stack at the yellow line' : '';
       if ((label || '') !== (s.toast ?? '')) {
         s.toast = label;
         if (label) hold(label);
+        else if (s.opt) dismissHud();
         else releaseHud();
       }
     }
@@ -1104,6 +1223,7 @@ export function Timeline() {
       s.active = true;
       s.scroll0 = el.scrollLeft;
       s.scrollTop0 = el.scrollTop;
+      s.rl = el.getBoundingClientRect().left + live.current.padL;
       s.x0 = s.x;
       s.y0 = s.y;
       engine.pause();
@@ -1530,11 +1650,11 @@ export function Timeline() {
   const gapRow = gap ? lanes.indexOf(gap.track) : -1;
   // edit mode of one strip: the middle bar offers jumps to its ends and the keyframe button
   const barEdit = handles && hasSel && multi.length === 0 && !micOn && !gap;
-  const here = useStore(selectionHere);
+  const keyOk = useStore(keyHere);
   // the strips the keyframe tools work on: the picked one, or all the picked ones as if they were a single strip
   const pickedClips = multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : selClip && hasSel ? [selClip] : [];
   const xfOn = (() => {
-    const under = pickedClips.filter((c) => playhead >= c.at - 1e-6 && playhead <= clipEnd(c) + 1e-6);
+    const under = pickedClips.filter((c) => playhead >= c.at - 1e-6 && playhead <= clipEnd(c) + 1e-6 && hasTransform(getState(), c));
     return under.length > 0 && under.every((c) => hasKeyAt(c.keys?.xf, srcTime(c, playhead), sameKey(c, fps)));
   })();
 
@@ -1597,7 +1717,7 @@ export function Timeline() {
   const keyBtn = (
     <button
       class={`tl-btn ${xfOn ? 'key-on' : ''}`}
-      disabled={!here}
+      disabled={!keyOk}
       aria-pressed={xfOn}
       aria-label={xfOn ? 'Remove keyframe' : 'Add keyframe'}
       onClick={() => (engine.pause(), toggleXfPicked(), say(xfOn ? 'Keyframe removed' : 'Keyframe'))}
@@ -1627,27 +1747,10 @@ export function Timeline() {
   for (let t = 0; padL + t * pps + 40 <= width; t += step) ticks.push(t);
 
   return (
-    <div class={`tl ${move ? 'dragging' : ''} ${sizing ? 'still' : ''}`}>
+    <div class={`tl ${move ? 'dragging' : ''} ${sizing ? 'still' : ''}`} ref={tlRoot}>
       <div class="tl-bar" {...barProps} onClickCapture={(e) => barSwallow.current && (e.preventDefault(), e.stopPropagation())}>
         {exporting ? (
           <ExportNote />
-        ) : carrying === 'strip' ? (
-          <div class="drop-menu" role="presentation">
-            {([
-              ['replace', 'Replace', <ReplaceIcon />, false],
-              ['delete', 'Delete', <Trash />, true],
-              ['duplicate', 'Duplicate', <Copy />, false],
-              ['reset', 'Reset', <RotateL />, false],
-            ] as [string, string, preact.JSX.Element, boolean][]).map(([key, label, icon, danger]) => {
-              // Replace and Reset work on every picked strip; only a strip with no picture of its own (an adjustment layer) has nothing to replace
-              const off = key === 'replace' && groupOf(selected).some((c) => !media[c.mediaId] || !!media[c.mediaId]!.adjust);
-              return (
-                <div key={key} data-drop={key} title={label} class={`drop-opt ${danger ? 'danger' : ''} ${dropOpt === key ? 'on' : ''} ${off ? 'off' : ''}`}>
-                  {icon}
-                </div>
-              );
-            })}
-          </div>
         ) : micOn ? (
           <>
             {playBtn}
@@ -1657,22 +1760,35 @@ export function Timeline() {
         ) : (
           <>
             {playBtn}
-            {prevBtn}
-            {keyBtn}
-            {nextBtn}
-            <i class="tl-sp" aria-hidden="true" />
+            <BarGroup label="Keyframes and strips">
+              {prevBtn}
+              {keyBtn}
+              {nextBtn}
+            </BarGroup>
             {fitBtn}
             {splitBtn}
-            <i class="tl-sp" aria-hidden="true" />
-            <button class="tl-btn" disabled={!canUndo} onClick={undo} aria-label="Undo">
-              <Undo />
-            </button>
-            <button class="tl-btn" disabled={!canRedo} onClick={redo} aria-label="Redo">
-              <Redo />
-            </button>
+            <BarGroup label="History" two>
+              <button class="tl-btn" disabled={!canUndo} onClick={undo} aria-label="Undo">
+                <Undo />
+              </button>
+              <button class="tl-btn" disabled={!canRedo} onClick={redo} aria-label="Redo">
+                <Redo />
+              </button>
+            </BarGroup>
+            {zoomRoom && (
+              <BarGroup label="Zoom the timeline" two>
+                <button class="tl-btn" disabled={pps <= MIN_PPS + 0.01} onClick={() => zoomStep(-1)} aria-label="Zoom out">
+                  <ZoomOut />
+                </button>
+                <button class="tl-btn" disabled={pps >= MAX_PPS - 0.01} onClick={() => zoomStep(1)} aria-label="Zoom in">
+                  <ZoomIn />
+                </button>
+              </BarGroup>
+            )}
           </>
         )}
       </div>
+      {carrying === 'strip' && <DropTargets opt={dropOpt} noReplace={groupOf(selected).some((c) => !media[c.mediaId] || !!media[c.mediaId]!.adjust)} />}
       {fly &&
         createPortal(
           <div class="tray-flying strip-fly" style={{ left: `${fly.x}px`, top: `${fly.y}px` }} aria-hidden="true">
@@ -1754,9 +1870,14 @@ export function Timeline() {
               const hi = Math.min(bl + bw, v0 + viewW);
               const mid = hi > lo ? (lo + hi) / 2 - bl : bw / 2;
               const trashX = bw <= 40 ? bw / 2 : Math.max(20, Math.min(bw - 20, mid)); // a box narrower than the bin holds it dead centre
+              // nothing on any lane in that time: closing it moves every strip after it, so the red box spans all the lanes (the bin stays on the lane that was tapped)
+              const eps = 1e-6;
+              const everywhere = !gap.lane && !clips.some((c) => c.at < gap.to - eps && clipEnd(c) > gap.from + eps);
+              const top0 = everywhere ? rowTop(0) : rowTop(gapRow);
+              const full = everywhere ? rowTop(lanes.length - 1) + laneH[lanes.length - 1]! - top0 : laneH[gapRow]!;
               return (
-              <div class={`tl-gap ${gap.lane ? 'lane' : ''}`} style={{ left: `${padL + gap.from * pps}px`, width: `${(gap.to - gap.from) * pps}px`, top: `${rowTop(gapRow)}px`, height: `${laneH[gapRow]}px` }} onClick={gap.lane ? () => removeLane() : undefined}>
-                <button class="gap-trash" style={{ left: `${trashX}px` }} aria-label={gap.lane ? `Remove empty lane ${gap.track}` : `Remove the ${fmtTime(gap.to - gap.from)} gap`} onClick={(e) => (gap.lane ? (e.stopPropagation(), removeLane()) : removeGap())}>
+              <div class={`tl-gap ${gap.lane ? 'lane' : ''} ${everywhere ? 'all' : ''}`} style={{ left: `${padL + gap.from * pps}px`, width: `${(gap.to - gap.from) * pps}px`, top: `${top0}px`, height: `${full}px` }} onClick={gap.lane ? () => removeLane() : undefined}>
+                <button class="gap-trash" style={{ left: `${trashX}px`, top: `${rowTop(gapRow) - top0 + laneH[gapRow]! / 2}px` }} aria-label={gap.lane ? `Remove empty lane ${gap.track}` : `Remove the ${fmtTime(gap.to - gap.from)} gap`} onClick={(e) => (gap.lane ? (e.stopPropagation(), removeLane()) : removeGap())}>
                   <Trash />
                 </button>
               </div>

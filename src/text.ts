@@ -1,3 +1,5 @@
+import type { TextLayout } from './types.ts';
+
 /** Renders a piece of text into a transparent picture, so it can be placed like any other picture. */
 export const TEXT_COLORS = ['#ffffff', '#f6d04d', '#ff5d5d', '#6ee7a8', '#6db3ff', '#000000'] as const;
 
@@ -23,21 +25,97 @@ export const autoOutline = (color: string): string => (color.toLowerCase() === '
 /** Longest side, in pixels, that a text picture may have: big enough to stay sharp when scaled up, small enough to be cheap. */
 const TEXT_MAX_SIDE = 3072;
 
-export async function renderText(text: string, color: string, fontKey = 'sans', outline = autoOutline(color), outlineWidth = 14): Promise<{ blob: Blob; bitmap: ImageBitmap; width: number; height: number; scale: number; box: { l: number; t: number; r: number; b: number } }> {
-  const lines = text.split('\n').map((l) => l.trimEnd());
-  while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+export async function renderText(
+  text: string,
+  color: string,
+  fontKey = 'sans',
+  outline = autoOutline(color),
+  outlineWidth = 14,
+  layout: TextLayout = {},
+): Promise<{ blob: Blob; bitmap: ImageBitmap; width: number; height: number; scale: number; box: { l: number; t: number; r: number; b: number } }> {
+  const paras = text.split('\n').map((l) => l.trimEnd());
+  while (paras.length > 1 && paras[paras.length - 1] === '') paras.pop();
   const f = TEXT_FONTS.find((x) => x.key === fontKey) ?? TEXT_FONTS[0]!;
-  const font = `${f.weight} 120px ${f.css}`;
+  const fs = Math.max(8, Math.min(600, layout.size ?? 120));
+  const font = `${f.weight} ${fs}px ${f.css}`;
   const probe = document.createElement('canvas').getContext('2d')!;
   probe.font = font;
-  const widest = Math.max(40, ...lines.map((l) => probe.measureText(l).width));
-  const lineH = 150;
-  const pad = 50 + Math.ceil(outlineWidth / 2);
-  // size in font units (120 px font); the picture itself is drawn up to 3 times larger
   probe.textBaseline = 'middle';
-  probe.textAlign = 'center';
-  const uw = Math.ceil(widest + pad * 2);
-  const uh = Math.ceil(lines.length * lineH + pad * 2);
+  probe.textAlign = 'left';
+  const letter = layout.letter ?? 0;
+  const align = layout.align ?? 'center';
+  const lineH = fs * 1.25 * Math.max(0.3, layout.line ?? 1);
+  const pad = 50 + Math.ceil(outlineWidth / 2);
+  const chars = (l: string) => Array.from(l);
+  /** the width of a line with the letter spacing */
+  const wid = (l: string): number => {
+    if (!letter) return probe.measureText(l).width;
+    const cs = chars(l);
+    return cs.reduce((n, ch) => n + probe.measureText(ch).width, 0) + letter * Math.max(0, cs.length - 1);
+  };
+
+  // the lines: as typed, or wrapped into the box
+  interface Row {
+    s: string;
+    /** last row of its paragraph: never stretched by "justify" */
+    end: boolean;
+  }
+  let rows: Row[];
+  let innerW: number;
+  let innerH = 0;
+  const fixed = layout.box;
+  if (fixed) {
+    innerW = Math.max(40, fixed.w);
+    innerH = Math.max(40, fixed.h);
+    rows = [];
+    for (const para of paras) {
+      if (!para.trim()) {
+        rows.push({ s: '', end: true });
+        continue;
+      }
+      let cur = '';
+      const flush = (end: boolean) => {
+        rows.push({ s: cur.trimEnd(), end });
+        cur = '';
+      };
+      for (const word of para.split(/ +/)) {
+        const tryS = cur ? `${cur} ${word}` : word;
+        if (wid(tryS) <= innerW) {
+          cur = tryS;
+          continue;
+        }
+        if (cur) flush(false);
+        if (wid(word) <= innerW) {
+          cur = word;
+          continue;
+        }
+        // a word wider than the box breaks between letters
+        for (const ch of chars(word)) {
+          if (cur && wid(cur + ch) > innerW) flush(false);
+          cur += ch;
+        }
+      }
+      if (cur) flush(true);
+      else if (rows.length) rows[rows.length - 1]!.end = true;
+    }
+    // what does not fit is cut off, and the last row shows it with an ellipsis
+    const cap = Math.max(1, Math.floor((innerH + 1e-6) / lineH));
+    if (rows.length > cap) {
+      rows = rows.slice(0, cap);
+      let last = rows[cap - 1]!.s.trimEnd();
+      while (last && wid(last + '…') > innerW) last = chars(last).slice(0, -1).join('').trimEnd();
+      rows[cap - 1] = { s: last + '…', end: true };
+    }
+  } else {
+    rows = paras.map((s) => ({ s, end: false }));
+    rows[rows.length - 1]!.end = true;
+    innerW = Math.max(40, ...rows.map((r) => wid(r.s)));
+  }
+  const blockH = rows.length * lineH;
+  if (!fixed) innerH = blockH;
+
+  const uw = Math.ceil(innerW + pad * 2);
+  const uh = Math.ceil(innerH + pad * 2);
   const scale = Math.max(0.5, Math.min(3, TEXT_MAX_SIDE / Math.max(uw, uh)));
   const width = Math.max(2, Math.round(uw * scale));
   const height = Math.max(2, Math.round(uh * scale));
@@ -47,39 +125,71 @@ export async function renderText(text: string, color: string, fontKey = 'sans', 
   const g = c.getContext('2d')!;
   g.scale(width / uw, height / uh);
   g.font = font;
-  g.textAlign = 'center';
+  g.textAlign = 'left';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
-  lines.forEach((l, i) => {
-    const y = pad + lineH * i + lineH / 2;
-    // an outline around the letters keeps the text readable on any picture
+  const y0 = pad + (!fixed || (layout.valign ?? 'middle') === 'top' ? 0 : layout.valign === 'bottom' ? innerH - blockH : (innerH - blockH) / 2);
+
+  /** draws one piece of a line starting at x (with the outline first) */
+  const piece = (s: string, x: number, y: number) => {
+    const put = (draw: (t: string, px: number, py: number) => void) => {
+      if (!letter) return draw(s, x, y);
+      let px = x;
+      for (const ch of chars(s)) {
+        draw(ch, px, y);
+        px += g.measureText(ch).width + letter;
+      }
+    };
     if (outlineWidth > 0) {
       g.lineWidth = outlineWidth;
       g.strokeStyle = outline;
-      g.strokeText(l, uw / 2, y);
+      put((t, px, py) => g.strokeText(t, px, py));
     }
     g.fillStyle = color;
-    g.fillText(l, uw / 2, y);
-  });
-  const blob = await new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('no picture'))), 'image/png'));
-  const bitmap = await createImageBitmap(blob);
+    put((t, px, py) => g.fillText(t, px, py));
+  };
+
   // where the ink really is (letters like l and y reach further than a, e, m), outline included
   let x0 = uw;
   let x1 = 0;
-  let y0 = uh;
-  let y1 = 0;
+  let iy0 = uh;
+  let iy1 = 0;
   const half = outlineWidth / 2;
-  lines.forEach((l, i) => {
-    if (!l.trim()) return;
-    const m = probe.measureText(l);
-    const y = pad + lineH * i + lineH / 2;
-    x0 = Math.min(x0, uw / 2 - m.actualBoundingBoxLeft - half);
-    x1 = Math.max(x1, uw / 2 + m.actualBoundingBoxRight + half);
-    y0 = Math.min(y0, y - m.actualBoundingBoxAscent - half);
-    y1 = Math.max(y1, y + m.actualBoundingBoxDescent + half);
+  rows.forEach((r, i) => {
+    const y = y0 + lineH * i + lineH / 2;
+    const w = wid(r.s);
+    const stretch = align === 'justify' && !r.end && r.s.includes(' ');
+    let x = pad;
+    if (!stretch) x = align === 'center' ? pad + (innerW - w) / 2 : align === 'right' ? pad + innerW - w : pad;
+    if (stretch) {
+      // justified: the spaces take what is left of the line
+      const words = r.s.split(/ +/);
+      const used = words.reduce((n, wd) => n + wid(wd), 0);
+      const gap = (innerW - used) / (words.length - 1);
+      let px = pad;
+      for (const wd of words) {
+        piece(wd, px, y);
+        px += wid(wd) + gap;
+      }
+    } else if (r.s) piece(r.s, x, y);
+    if (!r.s.trim()) return;
+    const m = probe.measureText(r.s);
+    const plain = !letter && !stretch;
+    x0 = Math.min(x0, (plain ? x - m.actualBoundingBoxLeft : x) - half);
+    x1 = Math.max(x1, (plain ? x + m.actualBoundingBoxRight : stretch ? pad + innerW : x + w) + half);
+    iy0 = Math.min(iy0, y - m.actualBoundingBoxAscent - half);
+    iy1 = Math.max(iy1, y + m.actualBoundingBoxDescent + half);
   });
-  const ok = x1 > x0 && y1 > y0;
-  const box = ok ? { l: Math.max(0, x0 / uw), t: Math.max(0, y0 / uh), r: Math.max(0, 1 - x1 / uw), b: Math.max(0, 1 - y1 / uh) } : { l: 0, t: 0, r: 0, b: 0 };
+  const blob = await new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('no picture'))), 'image/png'));
+  const bitmap = await createImageBitmap(blob);
+  let box: { l: number; t: number; r: number; b: number };
+  if (fixed) {
+    // a text box: the transform box is the box itself
+    box = { l: pad / uw, t: pad / uh, r: pad / uw, b: pad / uh };
+  } else {
+    const ok = x1 > x0 && iy1 > iy0;
+    box = ok ? { l: Math.max(0, x0 / uw), t: Math.max(0, iy0 / uh), r: Math.max(0, 1 - x1 / uw), b: Math.max(0, 1 - iy1 / uh) } : { l: 0, t: 0, r: 0, b: 0 };
+  }
   return { blob, bitmap, width, height, scale: width / uw, box };
 }
 

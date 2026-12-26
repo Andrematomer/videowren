@@ -10,7 +10,7 @@ import { clearSaved, loadSaved, requestPersistence, saveMedia, saveProject } fro
 import { applyPatch, hasKeyAt, resolveClip, sameKey, splitKeys, srcTime, toggleValueKey, toggleXfKey, clean as cleanKeys } from './keys.ts';
 import { activeAt, clipDuration, clipEnd, endOfTrack, overwriteOverlaps, freeTrack, laneRemovable, optimizeLanes, removeLane as removeLaneFrom, resolveOverlaps, settleAt, MAX_SPEED, MIN_CLIP, MIN_SPEED, removeGap as removeGapFrom, stackTracks, totalOf, type Gap } from './timeline.ts';
 import { NO_FX } from './layers.ts';
-import { DEFAULT_SETTINGS, emptyProject, type Clip, type Fx, type ExportSettings, type MediaInfo, type Project, type View } from './types.ts';
+import { DEFAULT_SETTINGS, emptyProject, type Clip, type Fx, type ExportSettings, type MediaInfo, type Project, type TextLayout, type View } from './types.ts';
 
 export type Tool = 'replace' | 'speed' | 'audio' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline' | 'appearance';
 export type Sheet = 'none' | 'export' | 'settings' | 'canvas' | 'help' | 'import';
@@ -344,6 +344,18 @@ export const selectionHere = (s: State): boolean => {
   return s.project.clips.some((c) => ids.includes(c.id) && s.playhead >= c.at - 1e-9 && s.playhead < clipEnd(c) - 1e-9);
 };
 
+/** a strip with a picture of its own to place: not a sound, and not an adjustment layer (those have no position, size or crop to key) */
+export const hasTransform = (s: State, c: Clip): boolean => {
+  const m = s.project.media[c.mediaId];
+  return !!m && m.kind !== 'audio' && !m.adjust;
+};
+
+/** the keyframe button: a picked strip with a transform is under the yellow line */
+export const keyHere = (s: State): boolean => {
+  const ids = s.multi.length > 0 ? s.multi : [s.project.clips[s.selected]?.id];
+  return s.project.clips.some((c) => ids.includes(c.id) && hasTransform(s, c) && s.playhead >= c.at - 1e-9 && s.playhead < clipEnd(c) - 1e-9);
+};
+
 /** whether the yellow line is inside the clip (keys can only be set there) */
 export const insideClip = (c: Clip, t: number): boolean => t >= c.at - 1e-6 && t <= clipEnd(c) + 1e-6;
 
@@ -361,7 +373,7 @@ export function toggleXfPicked(): void {
   const ids = state.multi.length > 0 ? state.multi : [state.project.clips[state.selected]?.id];
   const ph = state.playhead;
   const fps = state.project.settings.fps;
-  const cs = state.project.clips.filter((c) => ids.includes(c.id) && insideClip(c, ph));
+  const cs = state.project.clips.filter((c) => ids.includes(c.id) && insideClip(c, ph) && hasTransform(state, c));
   if (cs.length === 0) return;
   const has = (c: Clip) => hasKeyAt(c.keys?.xf, srcTime(c, ph), sameKey(c, fps));
   const allOn = cs.every(has);
@@ -634,13 +646,13 @@ function saveTextStyle(t: TextStyle): void {
 /** keeps text and color changes in order, since rendering takes a moment */
 let chain: Promise<void> = Promise.resolve();
 
-async function textMedia(text: string, st: TextStyle): Promise<MediaInfo> {
-  const r = await renderText(text, st.color, st.font, st.outline, st.width);
+async function textMedia(text: string, st: TextStyle, layout?: TextLayout): Promise<MediaInfo> {
+  const r = await renderText(text, st.color, st.font, st.outline, st.width, layout);
   const id = newId();
   registerMedia(id, r.blob, null, { name: text.slice(0, 24), bitmap: r.bitmap });
   const name = text.split('\n')[0]!.slice(0, 24) || 'Text';
   void saveMedia(id, { blob: r.blob, name, thumb: null });
-  return { id, name, duration: IMAGE_MAX_SECONDS, width: r.width, height: r.height, hasAudio: false, kind: 'image', text, textColor: st.color, textFont: st.font, textOutline: st.outline, textWidth: st.width, textScale: r.scale, textBox: r.box };
+  return { id, name, duration: IMAGE_MAX_SECONDS, width: r.width, height: r.height, hasAudio: false, kind: 'image', text, textColor: st.color, textFont: st.font, textOutline: st.outline, textWidth: st.width, textScale: r.scale, textBox: r.box, ...(layout && Object.keys(layout).length ? { textLayout: layout } : {}) };
 }
 
 /** A new text ("Text", in the last used style) at the position marker, on the first free lane from 0 up. */
@@ -719,14 +731,27 @@ export async function addTextClip(mode: AddMode = 'playhead', text = 'Text'): Pr
 }
 
 /** Changes the text, color, font or outline of a text clip. The picture is drawn again; its size on the canvas stays. */
-const pendingText = new Map<string, Partial<TextStyle> & { text?: string }>();
-export function editText(index: number, patchIn: Partial<TextStyle> & { text?: string }): Promise<void> {
+/** a change of layout: a field set to null goes back to its default (box: null = the picture fits the words again) */
+export type TextLayoutPatch = { [K in keyof TextLayout]?: TextLayout[K] | null };
+type TextPatch = Partial<TextStyle> & { text?: string; layout?: TextLayoutPatch; /** where the middle of the picture goes, as view.x / view.y (a box that grows on one side) */ at?: { x: number; y: number } };
+const pendingText = new Map<string, TextPatch>();
+const withLayout = (base: TextLayout | undefined, patch: TextLayoutPatch | undefined): TextLayout | undefined => {
+  if (!patch) return base;
+  const out: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null || v === undefined) delete out[k];
+    else out[k] = v;
+  }
+  return Object.keys(out).length ? (out as TextLayout) : undefined;
+};
+export function editText(index: number, patchIn: TextPatch): Promise<void> {
   const target = state.project.clips[index];
   if (!target) return chain;
   // while a redraw is queued or running, newer changes are merged into one waiting job: dragging a slider
   // quickly draws the picture for the last position, not once for every position on the way
   const waiting = pendingText.has(target.id);
-  pendingText.set(target.id, { ...pendingText.get(target.id), ...patchIn });
+  const before = pendingText.get(target.id);
+  pendingText.set(target.id, { ...before, ...patchIn, ...(before?.layout || patchIn.layout ? { layout: { ...before?.layout, ...patchIn.layout } } : {}) });
   if (waiting) return chain;
   chain = chain.then(async () => {
     const patch = pendingText.get(target.id) ?? patchIn;
@@ -734,17 +759,18 @@ export function editText(index: number, patchIn: Partial<TextStyle> & { text?: s
     const c = state.project.clips.find((x) => x.id === target.id);
     const m = c && state.project.media[c.mediaId];
     if (!c || !m || m.text === undefined) return;
-    const st: TextStyle = { color: m.textColor ?? '#ffffff', font: m.textFont ?? 'sans', outline: m.textOutline ?? autoOutline(m.textColor ?? '#ffffff'), width: m.textWidth ?? 14, ...patch };
+    const st: TextStyle = { color: m.textColor ?? '#ffffff', font: m.textFont ?? 'sans', outline: m.textOutline ?? autoOutline(m.textColor ?? '#ffffff'), width: m.textWidth ?? 14, ...(({ color, font, outline, width }) => ({ ...(color !== undefined && { color }), ...(font !== undefined && { font }), ...(outline !== undefined && { outline }), ...(width !== undefined && { width }) }))(patch) };
     // a new text color on a text that still had the automatic outline keeps it automatic
     if (patch.color && patch.outline === undefined && (m.textOutline ?? autoOutline(m.textColor ?? '#ffffff')) === autoOutline(m.textColor ?? '#ffffff')) st.outline = autoOutline(patch.color);
-    const info = await textMedia(patch.text ?? m.text, st);
+    const layout = withLayout(m.textLayout, patch.layout);
+    const info = await textMedia(patch.text ?? m.text, st, layout);
     const now = state.project.clips.findIndex((x) => x.id === c.id);
     const cur = state.project.clips[now];
     if (!cur) return;
     const out = outputSize(state.project);
     const keep = (baseScale(m.width, m.height, out.w, out.h) * (m.textScale ?? 1)) / (baseScale(info.width, info.height, out.w, out.h) * (info.textScale ?? 1));
     saveTextStyle(st);
-    edit((p) => ({ ...p, media: { ...p.media, [info.id]: info }, clips: p.clips.map((x, i) => (i === now ? { ...x, mediaId: info.id, crop: undefined, view: { ...x.view, zoom: x.view.zoom * keep } } : x)) }), { key: `text:${c.id}` });
+    edit((p) => ({ ...p, media: { ...p.media, [info.id]: info }, clips: p.clips.map((x, i) => (i === now ? { ...x, mediaId: info.id, crop: undefined, view: { ...x.view, ...(patch.at ?? {}), zoom: x.view.zoom * keep } } : x)) }), { key: `text:${c.id}` });
   });
   return chain;
 }

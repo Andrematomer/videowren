@@ -57,7 +57,7 @@ export function CanvasSheet({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       </Plain>
-      <Plain title="Exact size">
+      <Plain title="Exact size" hint={`Now ${size.w}×${size.h}. Sides go from ${MIN_SIDE} to ${MAX_SIDE} pixels and are made even. A big canvas may not encode on every device.`}>
         <div class="size-row">
           <input class="size-in num" inputMode="numeric" aria-label="Width in pixels" value={w} onInput={(e) => setW((e.currentTarget as HTMLInputElement).value.replace(/\D/g, ''))} onBlur={() => apply(Number(w), Number(h))} onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} />
           <span aria-hidden="true">×</span>
@@ -68,17 +68,13 @@ export function CanvasSheet({ onClose }: { onClose: () => void }) {
             From the selected strip{picked ? ` (${picked.w}×${picked.h})` : ''}
           </button>
         </div>
-        <p class="hint">
-          Now {size.w}×{size.h}. Sides go from {MIN_SIDE} to {MAX_SIDE} pixels and are made even. A big canvas may not encode on every device.
-        </p>
       </Plain>
-      <Plain title="Timeline">
+      <Plain title="Timeline" hint="Squeeze moves strips to the lowest free lane they fit in.">
         <div class="chips">
           <button class="chip" onClick={() => optimizeWithFeedback()}>
             Squeeze the timeline
           </button>
         </div>
-        <p class="hint">Moves strips to the lowest free lane they fit in.</p>
       </Plain>
       <Plain title="Background color">
         <ColorRow label="Background color" value={background} onPick={(c) => setSettings({ background: c })} />

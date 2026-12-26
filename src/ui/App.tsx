@@ -1,5 +1,6 @@
 import { blockOtherFingers } from './block.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { repill } from '../pill.ts';
 import { engine } from '../engine.ts';
 import { canPromptInstall, isAndroid, isIOS, isMobile, isStandalone, onInstallChange, promptInstall } from '../install.ts';
 import { activeAt } from '../timeline.ts';
@@ -20,7 +21,6 @@ import { aim, dragCtl, lift, liftX, showDropPreview, whereAt } from '../dropAim.
 import { isAudioFile, isImageFile } from '../media.ts';
 import { Timeline } from './Timeline.tsx';
 import { DebugOverlay } from './DebugOverlay.tsx';
-import { InstallTray } from './InstallTray.tsx';
 import { browserInfo, checkSupport } from '../support.ts';
 import qrcode from 'qrcode-generator';
 
@@ -296,21 +296,79 @@ export function App() {
     if (carrying) return;
     barsSeen.current = { tabs: (document.querySelector('.tabbar') as HTMLElement | null)?.offsetHeight ?? 0, bars: (document.querySelector('.tl-bar') as HTMLElement | null)?.offsetHeight ?? 0 };
   });
+  // The tabs stand in the same range as the buttons of the middle bar: the first and the last tab are centred on the first and the last button, the others evenly between
+  // (top-down: from left to right, Left-right: from top to bottom). The numbers go to the stylesheet as --rng-a, --rng-b and --rng-slot.
+  useLayoutEffect(() => {
+    const app = document.querySelector('.app') as HTMLElement | null;
+    const bar = app?.querySelector('.tl-bar') as HTMLElement | null;
+    const tabs = app?.querySelector('.tabbar') as HTMLElement | null;
+    if (!app || !bar || !tabs) return;
+    const run = () => {
+      if (app.classList.contains('carry')) return;
+      const boxes = [...bar.querySelectorAll('button')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0); // the buttons themselves (some sit in a capsule)
+      const n = [...tabs.children].filter((e) => e.classList.contains('tab')).length;
+      if (boxes.length < 2 || n < 2 || tabs.classList.contains('meter')) {
+        delete tabs.dataset.range;
+        return;
+      }
+      const t = tabs.getBoundingClientRect();
+      const mid = (r: DOMRect) => (side ? (r.top + r.bottom) / 2 : (r.left + r.right) / 2);
+      const c0 = mid(boxes[0]!);
+      const c1 = mid(boxes[boxes.length - 1]!);
+      const from = side ? t.top : t.left;
+      const room = (side ? t.bottom : t.right) - from;
+      // the distance between two tabs follows the buttons; it never gets so small that the tabs overlap or so big that they leave the bar
+      const want = Math.max(54, (c1 - c0) / (n - 1));
+      let size = Math.min(side ? 64 : 120, want);
+      let pitch = Math.min(want, (room - size) / (n - 1));
+      if (pitch < size) size = pitch = room / n;
+      const span = pitch * (n - 1) + size;
+      const a = Math.min(Math.max(0, (c0 + c1) / 2 - span / 2 - from), room - span);
+      const vals = [a, room - a - span, size, pitch - size].map((v) => `${Math.round(v * 10) / 10}px`);
+      const was = ['--rng-a', '--rng-b', '--rng-size', '--rng-gap'].map((k) => app.style.getPropertyValue(k)).join();
+      ['--rng-a', '--rng-b', '--rng-size', '--rng-gap'].forEach((k, i) => app.style.setProperty(k, vals[i]!));
+      tabs.dataset.range = '1';
+      if (was !== vals.join()) repill();
+    };
+    run();
+    const ro = new ResizeObserver(run);
+    ro.observe(bar);
+    ro.observe(tabs);
+    const mo = new MutationObserver(run);
+    mo.observe(bar, { childList: true });
+    mo.observe(tabs, { childList: true, attributes: true, attributeFilter: ['class'] });
+    window.addEventListener('resize', run);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener('resize', run);
+    };
+  }, [side, ready, entered]);
+  // Left-right layout: the columns slide for a moment (a plain resize of the preview by the divider must not lag)
+  const [wAnim, setWAnim] = useState(false);
+  useEffect(() => {
+    if (carrying === 'strip' || wasCarrying.current) {
+      setWAnim(true);
+      const id = window.setTimeout(() => setWAnim(false), 360);
+      return () => clearTimeout(id);
+    }
+  }, [carrying === 'strip']);
   useEffect(() => {
     if (carrying) {
       if (!wasCarrying.current) {
         wasCarrying.current = true;
         const app = document.querySelector('.app');
         const stage = document.querySelector('.stage') as HTMLElement | null;
-        if (!app || !stage || app.classList.contains('side')) return; // side by side: the panes stay as they are
+        if (!app || !stage || app.classList.contains('side')) return; // side by side: the columns are changed by the stylesheet
         const cs = getComputedStyle(stage);
         const cur = parseFloat(getComputedStyle(app).getPropertyValue('--tl-h')) || 200;
         const { bars, tabs } = barsSeen.current;
-        // the bars that go away give their room to the timeline, so the preview keeps its size. The timeline never grows past what the handle itself allows
-        // (the preview keeps a fifth of the room the two share). The middle bar stays while strips are carried: it holds the four places to let go over
-        const barNow = (document.querySelector('.tl-bar') as HTMLElement | null)?.offsetHeight ?? 0;
-        const gone = tabs + (carrying === 'strip' ? Math.max(0, bars - barNow) : bars);
-        const share = stage.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) + cur;
+        // The bars under the preview go away. A pile from the Add tab: the timeline takes their room and the preview keeps its size.
+        // A strip: the timeline grows toward the tabs by the height of the tabs and, to be even, as much upward (the middle bar's room first, then the preview gives the rest).
+        // The timeline never grows past what the handle itself allows (the preview keeps a fifth of the room all of them share).
+        const strip = carrying === 'strip';
+        const gone = strip ? tabs + Math.max(tabs, bars) : tabs + bars;
+        const share = stage.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) + cur + (strip ? tabs + bars : 0);
         const most = Math.max(cur, Math.round((share * 4) / 5));
         window.dispatchEvent(new CustomEvent('pc-tl-height', { detail: { h: Math.min(most, Math.round(cur + gone)), anim: true } })); // the panes slide (the timeline is animated, not redrawn)
       }
@@ -437,6 +495,8 @@ export function App() {
       }
       else if (mod && k === 'c' && g.selected >= 0 && !window.getSelection()?.toString()) (e.preventDefault(), copyClips());
       else if (mod && k === 'd') (e.preventDefault(), g.selected >= 0 && (engine.pause(), duplicateClip(g.selected)));
+      else if (!mod && !e.altKey && (k === '+' || k === '=' || e.code === 'NumpadAdd')) (e.preventDefault(), window.dispatchEvent(new CustomEvent('pc-tl-zoom', { detail: { dir: 1 } })));
+      else if (!mod && !e.altKey && (k === '-' || k === '_' || e.code === 'NumpadSubtract')) (e.preventDefault(), window.dispatchEvent(new CustomEvent('pc-tl-zoom', { detail: { dir: -1 } })));
       else if (mod || e.altKey) return;
       else if (k === 'escape') {
         if (g.drawer === null && g.selected >= 0) {
@@ -482,7 +542,7 @@ export function App() {
   }, []);
 
   return (
-    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${carrying === 'strip' ? 'carry-strip' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
+    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${carrying === 'strip' ? 'carry-strip' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${wAnim ? 'w-anim' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
       <FilePicker />
       {debug && <DebugOverlay />}
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}
@@ -519,8 +579,6 @@ export function App() {
         <Empty onEnter={() => setEntered(true)} />
       )}
 
-
-      {entered && ready && support.ok && <InstallTray />}
 
       {toast && (
         <div class="toast" role="status">

@@ -3730,7 +3730,7 @@ button.tl-time.tap {
   max-height: 140px;
   transition: max-height 0.28s ease, padding 0.28s ease, opacity 0.2s ease;
 }
-.app.carry:not(.carry-strip) .tl-bar,
+.app.carry .tl-bar,
 .app.carry .tabbar {
   max-height: 0;
   padding-top: 0;
@@ -4010,12 +4010,31 @@ button.tl-time.tap {
     opacity: 1;
   }
 }
-/* carrying in this layout leaves the panes where they are */
-.app.side.carry .tl-bar,
-.app.side.carry .tabbar {
+/* carrying a pile from the Add tab in this layout leaves the panes where they are. Carrying a strip takes both columns away: the timeline grows to the right by the
+   width of the tab column and, equally, to the left (over the middle bar's column first, then the preview gives the rest) */
+.app.side.carry:not(.carry-strip) .tl-bar,
+.app.side.carry:not(.carry-strip) .tabbar {
   max-height: none;
   opacity: 1;
   pointer-events: auto;
+}
+.app.side.carry-strip .editor {
+  grid-template-columns: max(64px, calc(var(--pv-w) - (var(--tabs-w) - 52px))) 0px minmax(0, 1fr) 0px;
+}
+.app.side.carry-strip .tl-bar,
+.app.side.carry-strip .tabbar {
+  max-height: none;
+  width: 100%;
+  min-width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  overflow: hidden;
+  opacity: 0;
+  border-width: 0;
+  pointer-events: none;
+}
+.app.side.w-anim .editor {
+  transition: grid-template-columns 0.28s cubic-bezier(0.3, 0.9, 0.3, 1);
 }
 
 .app.side .tl-ruler {
@@ -4204,62 +4223,71 @@ button.tl-time.tap {
 }
 
 
-/* ---- carrying a strip: the middle bar turns into four places to let go of it (icons only; the name follows the finger) ---- */
-.drop-menu {
-  flex: 1;
-  min-width: 0;
+/* ---- carrying a strip: the bars go away; four places to let go of it sit on the preview as round outlined buttons (after the delete button of an Instagram story) ---- */
+.drop-layer {
+  position: fixed;
+  z-index: 60;
   display: flex;
-  gap: 10px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-bottom: 16px;
+  box-sizing: border-box;
+  pointer-events: none;
+  --dsz: 54px;
+  animation: drop-in 0.2s ease-out both;
+}
+.drop-hint {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.drop-row {
+  display: flex;
+  gap: calc(var(--dsz) * 0.32);
   justify-content: center;
-  align-items: stretch;
-  height: 44px;
 }
 .drop-opt {
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 104px;
+  width: var(--dsz);
+  height: var(--dsz);
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 22px;
-  background: var(--raised);
-  color: var(--text);
-  transition: transform 0.12s ease, background 0.12s ease;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: transparent;
+  color: #fff;
+  pointer-events: auto;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+  transition: transform 0.14s cubic-bezier(0.3, 1.3, 0.4, 1), background 0.14s ease;
 }
 .drop-opt svg {
-  width: 24px;
-  height: 24px;
+  width: 46%;
+  height: 46%;
 }
 .drop-opt.on {
-  background: var(--accent);
-  color: #1a1305;
-  transform: scale(1.1);
+  transform: scale(1.4);
+  background: rgba(255, 255, 255, 0.22);
 }
 .drop-opt.off {
   opacity: 0.3;
 }
 .drop-opt.danger.on {
-  background: #e5484d;
-  color: #fff;
+  background: rgba(229, 72, 77, 0.55);
 }
-/* the same four places in the Left-right layout: the same size as the other buttons of the bar, in a column centred between top and bottom */
-.app.side .drop-menu {
-  flex: 1 1 auto;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  height: 100%;
-  width: 100%;
-  gap: 6px;
-}
-.app.side .drop-opt {
-  flex: 0 1 44px;
-  width: 44px;
-  max-width: none;
-  min-height: 28px;
-}
-.app.side .drop-opt.on {
-  transform: scale(1.08);
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 /* a carried strip outside the lanes: a free card on top of everything that follows the finger */
 .strip-clip.carry-card {
@@ -4326,22 +4354,6 @@ button.tl-time.tap {
 }
 
 /* spare room in the middle bar goes between its groups (play and keyframes | fit and split | undo and redo): nothing is drawn, and with no room left it is gone */
-.tl-bar > .tl-sp {
-  position: static;
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 26px;
-  height: 0;
-  margin: 0 -4px;
-  pointer-events: none;
-}
-.app.side .tl-bar > .tl-sp {
-  max-width: none;
-  max-height: 22px;
-  width: 0;
-  height: auto;
-  margin: -2.5px 0;
-}
 /* the tabs on the right stay one centred group with the same buttons and spacing as the tab bar of the top-down layout */
 .app.side .tabbar {
   justify-content: center;
@@ -4395,66 +4407,184 @@ button.tl-time.tap {
   transform: translateX(22px);
 }
 
-/* the "add to home screen" tray (phone browsers only) */
-.install-tray {
-  position: fixed;
-  left: 10px;
-  right: 10px;
-  bottom: calc(var(--safe-b) + 10px);
-  max-width: 520px;
-  margin: 0 auto;
-  z-index: 90;
-  display: grid;
-  grid-template-columns: 40px 1fr auto auto;
+/* the tabs in the same range as the middle bar's buttons (measured by App: --rng-a, --rng-b, --rng-size, --rng-gap) */
+.app:not(.side) .tabbar[data-range] {
+  justify-content: flex-start;
+  gap: var(--rng-gap);
+  padding-left: var(--rng-a);
+  padding-right: var(--rng-b);
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+}
+.app:not(.side) .tabbar[data-range] > .tab {
+  flex: 0 0 var(--rng-size);
+  max-width: none;
+}
+.app.side .tabbar[data-range] {
+  justify-content: flex-start;
+  gap: var(--rng-gap);
+  padding-top: var(--rng-a);
+  padding-bottom: var(--rng-b);
+}
+.app.side .tabbar[data-range] > .tab {
+  flex: 0 0 var(--rng-size);
+  height: var(--rng-size);
+  max-height: none;
+}
+
+/* the ⓘ next to a title and its bubble */
+.info-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 6px 8px;
-  padding: 10px 10px 10px 12px;
-  border-radius: 22px;
+  justify-content: center;
+  vertical-align: middle;
+  width: 30px;
+  height: 30px;
+  margin: -6px -4px -6px 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  flex: none;
+}
+.info-btn svg {
+  width: 17px;
+  height: 17px;
+}
+.info-btn[aria-expanded='true'] {
+  color: var(--accent);
+}
+.info-bubble {
+  position: fixed;
+  z-index: 500;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 12px;
   background: var(--raised);
+  border: 1px solid var(--line);
   color: var(--text);
-  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--line);
-  animation: tray-up 0.3s ease-out both;
-}
-.install-tray img {
-  border-radius: 10px;
-}
-.install-tray .it-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  font-size: 13px;
-  line-height: 1.3;
-}
-.install-tray .it-text b {
-  font-size: 15px;
-  white-space: nowrap;
-}
-.install-tray .it-text span {
-  color: var(--muted);
-}
-.install-tray button {
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 19px;
-  font-weight: 700;
   font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-transform: none;
+  letter-spacing: 0;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  animation: info-in 0.14s ease-out both;
 }
-.install-tray .it-no {
-  background: transparent;
-  color: var(--muted);
+.info-bubble::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--arrow) - 6px);
+  top: -6px;
+  width: 10px;
+  height: 10px;
+  background: var(--raised);
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  transform: rotate(45deg);
 }
-.install-tray .it-yes {
-  background: var(--accent);
-  color: #1a1305;
+.info-bubble.up::before {
+  top: auto;
+  bottom: -6px;
+  transform: rotate(225deg);
 }
-@keyframes tray-up {
+@keyframes info-in {
   from {
-    transform: translateY(24px);
     opacity: 0;
+    transform: translateY(-4px);
   }
   to {
-    transform: none;
     opacity: 1;
+    transform: none;
   }
+}
+.tip-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 14px;
+}
+/* Export > Contents: video and audio side by side */
+.sw-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+}
+.sw-pair .sw-row {
+  min-width: 0;
+}
+
+/* the fonts sit under the text box in the Text tab */
+.drawer .font-pick {
+  margin-top: 12px;
+}
+
+/* ---- middle bar: related buttons share a capsule (keyframes and strips, history); the rest are single circles ---- */
+.tl-grp {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 1 120px;
+  min-width: 0;
+  background: var(--raised);
+  border-radius: 999px;
+  transition: transform 0.22s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.tl-grp.two {
+  flex-basis: 80px;
+}
+.tl-bar .tl-grp > .tl-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+  background: transparent;
+}
+.tl-grp[data-press] {
+  transition-duration: 0.1s;
+}
+.tl-grp[data-press='first'] {
+  transform-origin: 0 50%;
+  transform: perspective(200px) rotateY(12deg) scale(1.07);
+}
+.tl-grp[data-press='last'] {
+  transform-origin: 100% 50%;
+  transform: perspective(200px) rotateY(-12deg) scale(1.07);
+}
+.tl-grp[data-press='mid'] {
+  transform: scale(1.07);
+}
+/* in the left-right layout the bar is a column: the capsules stand up and lean up or down */
+.app.side .tl-bar > .tl-grp {
+  flex: none;
+  flex-direction: column;
+  width: 40px;
+  border-radius: 20px;
+}
+.app.side .tl-bar .tl-grp > .tl-btn {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  aspect-ratio: auto;
+}
+@media (max-height: 430px) {
+  .app.side .tl-bar > .tl-grp {
+    width: 34px;
+  }
+  .app.side .tl-bar .tl-grp > .tl-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
+.app.side .tl-grp[data-press='first'] {
+  transform-origin: 50% 0;
+  transform: perspective(200px) rotateX(-12deg) scale(1.07);
+}
+.app.side .tl-grp[data-press='last'] {
+  transform-origin: 50% 100%;
+  transform: perspective(200px) rotateX(12deg) scale(1.07);
 }

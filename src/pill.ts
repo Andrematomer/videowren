@@ -22,6 +22,12 @@ function place(c: HTMLElement): void {
   if (first) requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('pill-ready')));
 }
 
+let requeue: () => void = () => {};
+/** measure the sliding highlights again (the tabs moved without a class changing) */
+export function repill(): void {
+  requeue();
+}
+
 export function startPills(): void {
   let queued = false;
   const run = () => {
@@ -33,6 +39,7 @@ export function startPills(): void {
     queued = true;
     requestAnimationFrame(run);
   };
+  requeue = queue;
   new MutationObserver(queue).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
   window.addEventListener('resize', queue);
   queue();
