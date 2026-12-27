@@ -13,9 +13,19 @@ import type { KeyName } from '../types.ts';
 import { LevelBar } from './LevelBar.tsx';
 import { micLevel } from '../recorder.ts';
 import { ReplacePanel } from './ImportSheet.tsx';
-import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, OutlineIcon, DiamondIcon, SquarePlus } from './icons.tsx';
+import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, OutlineIcon, DiamondIcon, SquarePlus, AlignStart, AlignCenter, AlignEnd, JustifyStart, JustifyCenter, JustifyEnd, JustifyAll } from './icons.tsx';
 import { Slider } from './Slider.tsx';
 import { useSwap } from './swap.ts';
+
+const ALIGNS = [
+  ['left', 'Align left', AlignStart],
+  ['center', 'Center', AlignCenter],
+  ['right', 'Align right', AlignEnd],
+  ['justify-left', 'Justify, last row left', JustifyStart],
+  ['justify-center', 'Justify, last row centered', JustifyCenter],
+  ['justify-right', 'Justify, last row right', JustifyEnd],
+  ['justify-all', 'Justify all rows', JustifyAll],
+] as const;
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 
@@ -72,7 +82,7 @@ export function TabBar() {
   const picked = !handles ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
   const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !(k === 'text' && picked.length > 1) && k !== 'replace');
   const sig = picked.length === 0 ? 'project' : tabs.join() || 'none';
-  const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig);
+  const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig, 50); // quick, like the middle bar: the old tabs are gone in 50 ms
   const openSheet = (name: 'import' | 'help' | 'canvas' | 'settings' | 'export') => () => set({ sheet: sheet === name ? 'none' : name, drawer: null });
   // playing: nobody uses the tabs now, so the space shows how loud the sound is (and lights up red when it clips)
   if (micOn) {
@@ -334,6 +344,7 @@ export function Drawer() {
 
   const lay: TextLayout = media.textLayout ?? {};
   const boxed = !!lay.box;
+  const curAlign = lay.align === 'justify' ? 'justify-left' : lay.align ?? 'center';
   const setLay = (patch: TextLayoutPatch) => void editText(index, { layout: patch });
   const layNum = (k: 'size' | 'line' | 'letter', dflt: number) => lv[k] ?? lay[k] ?? dflt;
   const slideLay = (k: 'size' | 'line' | 'letter', dflt: number, v: number) => {
@@ -379,43 +390,22 @@ export function Drawer() {
 
         {tab === 'text' && <TextField key={clip.id} index={index} value={media.text ?? ''} />}
         {tab === 'text' && (
-          <section class="font-pick">
-            <div class="chips center" role="group" aria-label="Font">
-              {TEXT_FONTS.map((f) => (
-                <button key={f.key} class={`chip ${f.key === (media.textFont ?? 'sans') ? 'on' : ''}`} style={{ fontFamily: f.css, fontWeight: f.weight }} aria-pressed={f.key === (media.textFont ?? 'sans')} onClick={() => each((i) => void editText(i, { font: f.key }))}>
-                  {f.name}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {tab === 'text' && (
           <section class="text-layout">
             <div class="seg" role="group" aria-label="Type">
-              <button class={!boxed ? 'on' : ''} aria-pressed={!boxed} onClick={() => boxed && setLay({ box: null, valign: null })}>
+              <button class={!boxed ? 'on' : ''} aria-pressed={!boxed} onClick={() => boxed && setLay({ box: null })}>
                 Fit the text
               </button>
               <button class={boxed ? 'on' : ''} aria-pressed={boxed} onClick={() => !boxed && toBox()}>
                 Text box
               </button>
             </div>
-            <div class="seg" role="group" aria-label="Alignment">
-              {(['left', 'center', 'right', 'justify'] as const).map((a) => (
-                <button key={a} class={(lay.align ?? 'center') === a ? 'on' : ''} aria-pressed={(lay.align ?? 'center') === a} onClick={() => setLay({ align: a === 'center' ? null : a })}>
-                  {a === 'justify' ? 'Justify' : a[0]!.toUpperCase() + a.slice(1)}
+            <div class="seg icons" role="group" aria-label="Alignment">
+              {ALIGNS.map(([a, label, Icon]) => (
+                <button key={a} class={curAlign === a ? 'on' : ''} aria-pressed={curAlign === a} aria-label={label} title={label} onClick={() => setLay({ align: a === 'center' ? null : a })}>
+                  <Icon />
                 </button>
               ))}
             </div>
-            {boxed && (
-              <div class="seg" role="group" aria-label="Vertical alignment">
-                {(['top', 'middle', 'bottom'] as const).map((a) => (
-                  <button key={a} class={(lay.valign ?? 'middle') === a ? 'on' : ''} aria-pressed={(lay.valign ?? 'middle') === a} onClick={() => setLay({ valign: a === 'middle' ? null : a })}>
-                    {a[0]!.toUpperCase() + a.slice(1)}
-                  </button>
-                ))}
-              </div>
-            )}
             {boxed && layRow('Size', 'size', 120, 20, 400, 1, (v) => `${Math.round(v)}`)}
             {layRow('Line', 'line', 1, 0.5, 2.5, 0.05, (v) => `${v.toFixed(2).replace(/0$/, '')}×`)}
             {layRow('Letters', 'letter', 0, -10, 60, 1, (v) => `${Math.round(v)}`)}
@@ -429,6 +419,18 @@ export function Drawer() {
             ) : (
               <ColorRow label="Fill" value={textColor} onPick={(c) => each((i) => void editText(i, { color: c }))} />
             )}
+          </section>
+        )}
+
+        {tab === 'appearance' && (
+          <section class="font-pick">
+            <div class="chips center" role="group" aria-label="Font">
+              {TEXT_FONTS.map((f) => (
+                <button key={f.key} class={`chip ${f.key === (media.textFont ?? 'sans') ? 'on' : ''}`} style={{ fontFamily: f.css, fontWeight: f.weight }} aria-pressed={f.key === (media.textFont ?? 'sans')} onClick={() => each((i) => void editText(i, { font: f.key }))}>
+                  {f.name}
+                </button>
+              ))}
+            </div>
           </section>
         )}
 

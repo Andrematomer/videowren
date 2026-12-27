@@ -31,6 +31,13 @@ body {
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
 }
+/* iPhone home-screen apps can start with a viewport shorter than the screen; a root that is as tall as the screen asks iOS for all of it */
+@media (display-mode: standalone) {
+  html {
+    min-height: 100lvh;
+    overflow: hidden;
+  }
+}
 #app,
 .app {
   /* pinned to the screen: 100dvh on an iPhone home-screen app can come out shorter than the screen */
@@ -1759,6 +1766,13 @@ label.cta {
   background: var(--accent);
   color: var(--accent-ink);
 }
+/* icon-only choices (text alignment) */
+.seg.icons button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 0;
+}
 .tl-add.on {
   outline: 2px solid var(--accent);
 }
@@ -2421,9 +2435,37 @@ label.cta {
     opacity: 0;
   }
 }
+/* the tab bar swaps faster than the drawer content (snappy like the middle bar), and in the left-right layout, where the tabs stand in a column,
+   the old set leaves toward the screen edge and the new one comes from it */
+.tabbar.swap-out {
+  animation: swap-out 0.05s ease-in forwards;
+}
+.tabbar.swap-in {
+  animation: swap-in 0.08s ease-out;
+}
+.app.side .tabbar.swap-out {
+  animation-name: swap-out-x;
+}
+.app.side .tabbar.swap-in {
+  animation-name: swap-in-x;
+}
+@keyframes swap-out-x {
+  to {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@keyframes swap-in-x {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .swap-out,
-  .swap-in {
+  .swap-in,
+  .tabbar.swap-out,
+  .tabbar.swap-in {
     animation: none;
   }
 }
@@ -3669,6 +3711,42 @@ button.tl-time.tap {
   background: #fff;
   box-shadow: 0 0 0 1.5px #ffe600, 0 0 4px rgba(0, 0, 0, 0.6);
 }
+/* the yellow line was just pulled onto this key: the diamond pops, and a white outline grows off it while it fades */
+.kf.caught {
+  animation: kf-pop 0.32s cubic-bezier(0.2, 0.8, 0.3, 1);
+  z-index: 2;
+}
+.kf.caught::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 2px solid #fff;
+  box-sizing: border-box;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
+  animation: kf-ring 0.45s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes kf-pop {
+  0% {
+    transform: rotate(45deg) scale(1);
+  }
+  35% {
+    transform: rotate(45deg) scale(1.9);
+  }
+  100% {
+    transform: rotate(45deg) scale(1);
+  }
+}
+@keyframes kf-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(3.4);
+    opacity: 0;
+  }
+}
 .strip-clip.edit .strip-thumb {
   opacity: 0.55;
 }
@@ -3907,20 +3985,23 @@ button.tl-time.tap {
 .app.side .tl-bar {
   grid-column: 2;
   grid-row: 1 / span 2;
+  /* the same buttons as the row in portrait (40px, the play button 50px), spread over the whole height like the row is over the whole width;
+     only a screen too short for them makes them smaller, all together */
+  --bs: clamp(30px, calc((100vh - 36px) / 8.25), 40px);
   flex-direction: column;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
-  gap: 5px;
-  padding: 6px 4px;
+  gap: 4px;
+  padding: 8px 4px calc(8px + var(--safe-b, 0px));
   max-height: none;
   min-height: 0;
   overflow: visible;
 }
 .app.side .tl-bar > .tl-btn,
 .app.side .tl-bar > .play {
-  flex: 0 1 40px;
-  width: 40px;
-  height: 40px;
+  flex: none;
+  width: var(--bs);
+  height: var(--bs);
   min-width: 0;
   min-height: 0;
   max-width: none;
@@ -3929,21 +4010,9 @@ button.tl-time.tap {
   border-radius: 50%;
 }
 .app.side .tl-bar > .play {
-  flex-basis: 48px;
-  width: 48px;
-  height: 48px;
-}
-@media (max-height: 430px) {
-  .app.side .tl-bar > .tl-btn {
-    flex-basis: 34px;
-    width: 34px;
-    height: 34px;
-  }
-  .app.side .tl-bar > .play {
-    flex-basis: 42px;
-    width: 42px;
-    height: 42px;
-  }
+  font-weight: 600;
+  width: calc(var(--bs) * 1.25);
+  height: calc(var(--bs) * 1.25);
 }
 .app.side .tl-bar .rec-note {
   display: none;
@@ -4279,6 +4348,21 @@ button.tl-time.tap {
 .drop-opt.danger.on {
   background: rgba(229, 72, 77, 0.55);
 }
+/* left-right layout: the circles stand in a column at the right edge of the preview (next to the middle bar, which is a column too), the hint above them */
+.drop-layer.vert {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 16px 0 0;
+}
+.drop-layer.vert .drop-hint {
+  width: var(--dsz);
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+.drop-layer.vert .drop-row {
+  flex-direction: column;
+}
 @keyframes drop-in {
   from {
     opacity: 0;
@@ -4519,9 +4603,9 @@ button.tl-time.tap {
   min-width: 0;
 }
 
-/* the fonts sit under the text box in the Text tab */
+/* the fonts sit above the colours in the Appearance tab of a text */
 .drawer .font-pick {
-  margin-top: 12px;
+  margin-bottom: 12px;
 }
 
 /* ---- middle bar: related buttons share a capsule (keyframes and strips, history); the rest are single circles ---- */
@@ -4549,42 +4633,33 @@ button.tl-time.tap {
 }
 .tl-grp[data-press='first'] {
   transform-origin: 0 50%;
-  transform: perspective(200px) rotateY(12deg) scale(1.07);
+  transform: perspective(calc(var(--gl, 120px) * 1.2)) rotateY(15.5deg) scale(1.35, 1.3);
 }
 .tl-grp[data-press='last'] {
   transform-origin: 100% 50%;
-  transform: perspective(200px) rotateY(-12deg) scale(1.07);
+  transform: perspective(calc(var(--gl, 120px) * 1.2)) rotateY(-15.5deg) scale(1.35, 1.3);
 }
 .tl-grp[data-press='mid'] {
-  transform: scale(1.07);
+  transform: scale(1.12);
 }
 /* in the left-right layout the bar is a column: the capsules stand up and lean up or down */
 .app.side .tl-bar > .tl-grp {
   flex: none;
   flex-direction: column;
-  width: 40px;
-  border-radius: 20px;
+  width: var(--bs);
+  border-radius: calc(var(--bs) / 2);
 }
 .app.side .tl-bar .tl-grp > .tl-btn {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: var(--bs);
+  height: var(--bs);
   aspect-ratio: auto;
-}
-@media (max-height: 430px) {
-  .app.side .tl-bar > .tl-grp {
-    width: 34px;
-  }
-  .app.side .tl-bar .tl-grp > .tl-btn {
-    width: 34px;
-    height: 34px;
-  }
 }
 .app.side .tl-grp[data-press='first'] {
   transform-origin: 50% 0;
-  transform: perspective(200px) rotateX(-12deg) scale(1.07);
+  transform: perspective(calc(var(--gl, 120px) * 1.2)) rotateX(-15.5deg) scale(1.3, 1.35);
 }
 .app.side .tl-grp[data-press='last'] {
   transform-origin: 50% 100%;
-  transform: perspective(200px) rotateX(12deg) scale(1.07);
+  transform: perspective(calc(var(--gl, 120px) * 1.2)) rotateX(15.5deg) scale(1.3, 1.35);
 }

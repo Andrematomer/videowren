@@ -52,6 +52,17 @@ export function DebugOverlay() {
       const c = getComputedStyle(probe);
       return { t: parseFloat(c.paddingTop) || 0, r: parseFloat(c.paddingRight) || 0, b: parseFloat(c.paddingBottom) || 0, l: parseFloat(c.paddingLeft) || 0 };
     };
+    // the viewport units as the browser reports them (a home-screen app that is shorter than the screen shows it here: lvh/vh far below the screen)
+    const units = document.createElement('div');
+    units.style.cssText = 'position:fixed;left:0;top:0;width:0;visibility:hidden;pointer-events:none';
+    for (const u of ['vh', 'lvh', 'svh', 'dvh']) {
+      const d = document.createElement('div');
+      d.style.height = `100${u}`;
+      units.appendChild(d);
+    }
+    document.body.appendChild(units);
+    const unitLine = () => [...units.children].map((d, i) => `${['vh', 'lvh', 'svh', 'dvh'][i]} ${(d as HTMLElement).offsetHeight}`).join(' ');
+    const osVer = /OS (\d+)[_.](\d+)/.exec(ua)?.slice(1, 3).join('.') ?? '-';
     const rectOf = (q: string) => document.querySelector(q)?.getBoundingClientRect();
     const pts = new Map<number, Pt>();
     const lines: string[] = [];
@@ -218,7 +229,9 @@ export function DebugOverlay() {
       const app2 = rectOf('.app');
       const tab2 = rectOf('.tabbar');
       const screenLine = `win ${innerWidth}x${innerHeight} scr ${screen.width}x${screen.height} vv ${vv ? Math.round(vv.height) : '-'} safe t${sf.t} b${sf.b} l${sf.l} r${sf.r} | app ${app2 ? `${Math.round(app2.top)}-${Math.round(app2.bottom)}` : '-'} tabs ${tab2 ? `${Math.round(tab2.top)}-${Math.round(tab2.bottom)}` : '-'}`;
-      const texts = [`${platform} | ${n}p ${touches}t`, screenLine, ...[...lines].reverse()];
+      const standalone = (navigator as unknown as { standalone?: boolean }).standalone;
+      const viewLine = `${unitLine()} | doc ${document.documentElement.clientHeight} vvTop ${vv ? Math.round(vv.offsetTop) : '-'} sa ${standalone === undefined ? '-' : standalone ? 1 : 0} ua-os ${osVer}`;
+      const texts = [`${platform} | ${n}p ${touches}t`, screenLine, viewLine, ...[...lines].reverse()];
       out.replaceChildren(...texts.map((t) => {
         const d = document.createElement('div');
         const sp = document.createElement('span');
@@ -255,6 +268,7 @@ export function DebugOverlay() {
     return () => {
       cancelAnimationFrame(raf);
       probe.remove();
+      units.remove();
       offState();
       mo.disconnect();
       offs.forEach((f) => f());

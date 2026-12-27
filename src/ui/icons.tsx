@@ -356,3 +356,40 @@ export const VolumeOff = () => (
     <path d="M16.5 9.5l5 5M21.5 9.5l-5 5" />
   </I>
 );
+
+/* text alignment: Lucide (text-align-start / -center / -end / -justify-start / -justify-center / -justify-end / -justify) */
+export const AlignStart = () => (
+  <I>
+    <path d="M21 5H3M15 12H3M17 19H3" />
+  </I>
+);
+export const AlignCenter = () => (
+  <I>
+    <path d="M21 5H3M17 12H7M19 19H5" />
+  </I>
+);
+export const AlignEnd = () => (
+  <I>
+    <path d="M21 5H3M21 12H9M21 19H7" />
+  </I>
+);
+export const JustifyStart = () => (
+  <I>
+    <path d="M3 5h18M3 12h18M3 19h10" />
+  </I>
+);
+export const JustifyCenter = () => (
+  <I>
+    <path d="M3 5h18M3 12h18M7 19h10" />
+  </I>
+);
+export const JustifyEnd = () => (
+  <I>
+    <path d="M3 5h18M3 12h18M11 19h10" />
+  </I>
+);
+export const JustifyAll = () => (
+  <I>
+    <path d="M3 5h18M3 12h18M3 19h18" />
+  </I>
+);

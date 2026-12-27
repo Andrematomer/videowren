@@ -43,7 +43,12 @@ export async function renderText(
   probe.textBaseline = 'middle';
   probe.textAlign = 'left';
   const letter = layout.letter ?? 0;
-  const align = layout.align ?? 'center';
+  const alignRaw = layout.align ?? 'center';
+  // "justify" (older projects) = stretched rows, the last row of each paragraph on the left
+  const align = alignRaw === 'justify' ? 'justify-left' : alignRaw;
+  const justified = align.startsWith('justify');
+  /** where a row that is not stretched sits */
+  const rest = align === 'justify-center' ? 'center' : align === 'justify-right' ? 'right' : align === 'center' || align === 'right' ? align : 'left';
   const lineH = fs * 1.25 * Math.max(0.3, layout.line ?? 1);
   const pad = 50 + Math.ceil(outlineWidth / 2);
   const chars = (l: string) => Array.from(l);
@@ -57,7 +62,7 @@ export async function renderText(
   // the lines: as typed, or wrapped into the box
   interface Row {
     s: string;
-    /** last row of its paragraph: never stretched by "justify" */
+    /** last row of its paragraph: not stretched by the "justify" modes, except "justify all" */
     end: boolean;
   }
   let rows: Row[];
@@ -128,7 +133,7 @@ export async function renderText(
   g.textAlign = 'left';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
-  const y0 = pad + (!fixed || (layout.valign ?? 'middle') === 'top' ? 0 : layout.valign === 'bottom' ? innerH - blockH : (innerH - blockH) / 2);
+  const y0 = pad; // a fixed text box lays its rows from the top
 
   /** draws one piece of a line starting at x (with the outline first) */
   const piece = (s: string, x: number, y: number) => {
@@ -158,9 +163,9 @@ export async function renderText(
   rows.forEach((r, i) => {
     const y = y0 + lineH * i + lineH / 2;
     const w = wid(r.s);
-    const stretch = align === 'justify' && !r.end && r.s.includes(' ');
+    const stretch = justified && (align === 'justify-all' || !r.end) && r.s.includes(' ');
     let x = pad;
-    if (!stretch) x = align === 'center' ? pad + (innerW - w) / 2 : align === 'right' ? pad + innerW - w : pad;
+    if (!stretch) x = rest === 'center' ? pad + (innerW - w) / 2 : rest === 'right' ? pad + innerW - w : pad;
     if (stretch) {
       // justified: the spaces take what is left of the line
       const words = r.s.split(/ +/);

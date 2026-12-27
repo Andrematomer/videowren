@@ -42,8 +42,8 @@ export interface TextLayout {
   box?: { w: number; h: number };
   /** font size in units (120 by default); in a text box this is the size of the letters, the handles change the box */
   size?: number;
-  align?: 'left' | 'center' | 'right' | 'justify';
-  valign?: 'top' | 'middle' | 'bottom';
+  /** justify-left/center/right: every row stretched except the last of each paragraph, which sits left/center/right; justify-all stretches that one too ('justify' = justify-left, older projects) */
+  align?: 'left' | 'center' | 'right' | 'justify' | 'justify-left' | 'justify-center' | 'justify-right' | 'justify-all';
   /** line spacing, 1 = the usual */
   line?: number;
   /** extra space between letters, in units */

@@ -51,6 +51,8 @@ function BarGroup({ label, two, children }: { label: string; two?: boolean; chil
     if (!b || b.disabled || b.parentElement !== g) return;
     const kids = [...g.children];
     const i = kids.indexOf(b);
+    // the long side of the capsule sets how deep the lean is (the same lean on a short capsule and a long one)
+    g.style.setProperty('--gl', `${Math.max(g.offsetWidth, g.offsetHeight)}px`);
     g.dataset.press = i === 0 ? 'first' : i === kids.length - 1 ? 'last' : 'mid';
     const t0 = performance.now();
     const end = () => {
@@ -87,8 +89,11 @@ function DropTargets({ opt, noReplace }: { opt: string | null; noReplace: boolea
         el.style.top = `${r.top}px`;
         el.style.width = `${r.width}px`;
         el.style.height = `${r.height}px`;
-        // four circles side by side, smaller when the preview is narrow
-        el.style.setProperty('--dsz', `${Math.round(Math.max(34, Math.min(54, (r.width - 56) / 4.6)))}px`);
+        // in the left-right layout (the middle bar is a column) the four circles stand in a column at the right edge of the preview, like the bar;
+        // otherwise they sit side by side at the bottom, smaller when the preview is narrow
+        const vert = !!document.querySelector('.app.side');
+        el.classList.toggle('vert', vert);
+        el.style.setProperty('--dsz', `${Math.round(Math.max(34, Math.min(54, vert ? (r.height - 70) / 5 : (r.width - 56) / 4.6)))}px`);
       }
       raf = requestAnimationFrame(place);
     };
@@ -609,7 +614,7 @@ export function Timeline() {
   useEffect(() => {
     const bar = tlRoot.current?.querySelector('.tl-bar') as HTMLElement | null;
     if (!bar) return;
-    const check = () => setZoomRoom(bar.closest('.app.side') ? bar.clientHeight >= (innerHeight <= 430 ? 410 : 480) : bar.clientWidth >= 480);
+    const check = () => setZoomRoom(bar.closest('.app.side') ? bar.clientHeight >= 452 : bar.clientWidth >= 480);
     const ro = new ResizeObserver(check);
     ro.observe(bar);
     check();
@@ -624,6 +629,7 @@ export function Timeline() {
   const moveTick = useRef(snapTicker());
   const trimTick = useRef(snapTicker());
   const [snapAt, setSnapAt] = useState<number | null>(null);
+  const [pulseN, setPulseN] = useState(0); // counts the catches, so the diamond that was caught restarts its pop each time
   const touching = useRef(false);
   /** after the hand has let go for a moment, the content slides to where the line is (never while a finger is still down) */
   const armSettle = () => {
@@ -669,6 +675,7 @@ export function Timeline() {
       }
       if (hit != null) {
         at = hit;
+        if (hit !== snapRef.current) setPulseN((n) => n + 1);
         try {
           haptic(6);
         } catch {
@@ -1873,8 +1880,12 @@ export function Timeline() {
               // nothing on any lane in that time: closing it moves every strip after it, so the red box spans all the lanes (the bin stays on the lane that was tapped)
               const eps = 1e-6;
               const everywhere = !gap.lane && !clips.some((c) => c.at < gap.to - eps && clipEnd(c) > gap.from + eps);
-              const top0 = everywhere ? rowTop(0) : rowTop(gapRow);
-              const full = everywhere ? rowTop(lanes.length - 1) + laneH[lanes.length - 1]! - top0 : laneH[gapRow]!;
+              // ...from the highest to the lowest layer that has a strip (the empty spare layers above and below are left out), and always the tapped one
+              let r0 = gapRow;
+              let r1 = gapRow;
+              if (everywhere) lanes.forEach((tr, row) => clips.some((c) => c.track === tr) && ((r0 = Math.min(r0, row)), (r1 = Math.max(r1, row))));
+              const top0 = rowTop(r0);
+              const full = rowTop(r1) + laneH[r1]! - top0;
               return (
               <div class={`tl-gap ${gap.lane ? 'lane' : ''} ${everywhere ? 'all' : ''}`} style={{ left: `${padL + gap.from * pps}px`, width: `${(gap.to - gap.from) * pps}px`, top: `${top0}px`, height: `${full}px` }} onClick={gap.lane ? () => removeLane() : undefined}>
                 <button class="gap-trash" style={{ left: `${trashX}px`, top: `${rowTop(gapRow) - top0 + laneH[gapRow]! / 2}px` }} aria-label={gap.lane ? `Remove empty lane ${gap.track}` : `Remove the ${fmtTime(gap.to - gap.from)} gap`} onClick={(e) => (gap.lane ? (e.stopPropagation(), removeLane()) : removeGap())}>
@@ -1969,7 +1980,8 @@ export function Timeline() {
                         const x = ((t - start) / c.speed) * pps;
                         if (x < -1 || x > w + 1) return null;
                         const hit = Math.abs(tlTime(c, t) - playhead) < 0.5 / Math.max(1, fps);
-                        return <i key={t} class={`kf ${hit ? 'hit' : ''}`} style={{ left: `${x}px` }} />;
+                        const caught = snapAt != null && Math.abs(tlTime(c, t) - snapAt) < 1e-4;
+                        return <i key={caught ? `${t}p${pulseN}` : t} class={`kf ${hit ? 'hit' : ''} ${caught ? 'caught' : ''}`} style={{ left: `${x}px` }} />;
                       })}
                     </span>
                   ))}
@@ -1978,7 +1990,8 @@ export function Timeline() {
                       {allKeyTimes(c).map((t) => {
                         const x = ((t - start) / c.speed) * pps;
                         if (x < -1 || x > w + 1) return null;
-                        return <i key={t} class="kf" style={{ left: `${x}px` }} />;
+                        const caught = snapAt != null && Math.abs(tlTime(c, t) - snapAt) < 1e-4;
+                        return <i key={caught ? `${t}p${pulseN}` : t} class={`kf ${caught ? 'caught' : ''}`} style={{ left: `${x}px` }} />;
                       })}
                     </span>
                   )}
