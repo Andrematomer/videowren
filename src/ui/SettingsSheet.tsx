@@ -91,6 +91,16 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       </Plain>
+      <Plain title="Reduce UI motion" hint="Panels, buttons and strips jump straight to where they end up, with no sliding, fading or bouncing. Video playback is not changed.">
+        <div class="chips" role="group" aria-label="Reduce UI motion">
+          <button class={`chip ${!prefs.reduceMotion ? 'on' : ''}`} aria-pressed={!prefs.reduceMotion} onClick={() => setPrefs({ reduceMotion: false })}>
+            Off
+          </button>
+          <button class={`chip ${prefs.reduceMotion ? 'on' : ''}`} aria-pressed={prefs.reduceMotion} onClick={() => setPrefs({ reduceMotion: true })}>
+            On
+          </button>
+        </div>
+      </Plain>
       <Plain title="Timeline strip height">
         <div class="chips" role="group" aria-label="Timeline strip height mode">
           <button class={`chip ${prefs.rowAuto ? 'on' : ''}`} aria-pressed={prefs.rowAuto} onClick={() => setPrefs({ rowAuto: true })}>

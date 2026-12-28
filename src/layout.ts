@@ -4,17 +4,52 @@ import { useStore } from './store.ts';
 /** width of the middle bar's column (side by side), and the width the five tabs need */
 export const SIDE_BAR = 52;
 /** width of the column of tabs on the right (without the safe area) */
-export const SIDE_TABS = 64;
+export const SIDE_TABS = 52;
+
+const subs = new Set<(w: number, h: number) => void>();
+let size = { w: window.innerWidth, h: window.innerHeight };
+/** measures the window again; iPhones report the new size late (or the old one) in the first events after a turn, so it is measured again some time later */
+function measure() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (w === size.w && h === size.h) return;
+  size = { w, h };
+  subs.forEach((f) => f(w, h));
+}
+let settling: number[] = [];
+function settle() {
+  measure();
+  settling.forEach(clearTimeout);
+  // a turn can take a second or more: look again at these times after the last event
+  settling = [40, 100, 200, 350, 600, 1000, 1500].map((ms) => window.setTimeout(measure, ms));
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', settle);
+  window.addEventListener('orientationchange', settle);
+  window.addEventListener('pageshow', settle);
+  window.visualViewport?.addEventListener('resize', settle);
+  screen.orientation?.addEventListener?.('change', settle);
+  window.matchMedia('(orientation: landscape)').addEventListener?.('change', settle);
+  // and a slow watchdog, in case no event comes at all
+  window.setInterval(() => document.visibilityState === 'visible' && measure(), 250);
+}
+
+/** the window size, kept right after a turn of the phone */
+export function useWindowSize(): { w: number; h: number } {
+  const [s, setS] = useState(size);
+  useEffect(() => {
+    const f = (w: number, h: number) => setS({ w, h });
+    subs.add(f);
+    measure();
+    return () => void subs.delete(f);
+  }, []);
+  return s;
+}
 
 /** true while the window is wider than it is tall (a phone held sideways, a computer) */
 export function useWide(): boolean {
-  const [wide, setWide] = useState(() => window.innerWidth > window.innerHeight);
-  useEffect(() => {
-    const f = () => setWide(window.innerWidth > window.innerHeight);
-    window.addEventListener('resize', f);
-    return () => window.removeEventListener('resize', f);
-  }, []);
-  return wide;
+  const { w, h } = useWindowSize();
+  return w > h;
 }
 
 /**

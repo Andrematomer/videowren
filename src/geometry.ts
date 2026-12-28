@@ -2,7 +2,7 @@ import type { AspectChoice, Crop, Project, View } from './types.ts';
 
 export const IDENTITY_VIEW: View = { x: 0, y: 0, zoom: 1, rot: 0 };
 export const MIN_ZOOM = 0.1;
-export const MAX_ZOOM = 12;
+export const MAX_ZOOM = 1000;
 
 export const ASPECT_VALUE: Record<AspectChoice, number> = { '9:16': 9 / 16, '4:5': 4 / 5, '1:1': 1, '5:4': 5 / 4, '16:9': 16 / 9 };
 

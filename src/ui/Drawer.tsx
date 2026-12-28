@@ -16,6 +16,7 @@ import { ReplacePanel } from './ImportSheet.tsx';
 import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, OutlineIcon, DiamondIcon, SquarePlus, AlignStart, AlignCenter, AlignEnd, JustifyStart, JustifyCenter, JustifyEnd, JustifyAll } from './icons.tsx';
 import { Slider } from './Slider.tsx';
 import { useSwap } from './swap.ts';
+import { motionMs } from '../motion.ts';
 
 const ALIGNS = [
   ['left', 'Align left', AlignStart],
@@ -150,7 +151,7 @@ function ColorRow({ value, onPick, label, title }: { value: string; onPick: (c: 
   const pick = (c: string) => {
     setLive(c);
     clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => onPick(c), 120);
+    timer.current = window.setTimeout(() => onPick(c), motionMs(120));
   };
   return (
     <div class={`color-row ${title ? 'titled' : ''}`} role="group" aria-label={label}>

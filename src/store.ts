@@ -4,6 +4,7 @@ import { ASPECT_VALUE, IDENTITY_VIEW, baseScale, fillZoom, nearestAspect, normAn
 import { autoOutline, renderSolid, renderText } from './text.ts';
 import { IMAGE_MAX_SECONDS, decodeImage, dropAllMedia, dropMedia, isAudioFile, isImageFile, probeAudio, mediaBlob, newId, probeImage, probeVideo, registerMedia, setPhotoPreviewPx, UnsupportedMediaError } from './media.ts';
 import { setAwakeMode } from './wake.ts';
+import { applyReduceMotion } from './motion.ts';
 import { computePeaks } from './wave.ts';
 import { onProxyProgress, onProxyWork, queueProxy, setProxyOrder } from './proxy.ts';
 import { clearSaved, loadSaved, requestPersistence, saveMedia, saveProject } from './persist.ts';
@@ -104,9 +105,11 @@ export interface AppPrefs {
   haptics: boolean;
   /** the playhead's time: seconds with decimals, a frame number, or seconds with the frame inside that second (like 0:03:12) */
   timeShow: 'seconds' | 'frames' | 'both';
+  /** slides, fades and glides of the interface jump straight to where they end */
+  reduceMotion: boolean;
 }
 
-export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 2, layout: 'auto', previewLong: 240, previewFps: 30, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, timeShow: 'seconds', debug: false };
+export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 2, layout: 'auto', previewLong: 240, previewFps: 30, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, timeShow: 'seconds', reduceMotion: false, debug: false };
 
 function loadAppPrefs(): AppPrefs {
   try {
@@ -305,6 +308,7 @@ export function setPrefs(patch: Partial<AppPrefs>): void {
   const prefs = { ...state.prefs, ...patch };
   set({ prefs });
   setAwakeMode(prefs.awake);
+  applyReduceMotion(prefs.reduceMotion);
   try {
     localStorage.setItem('pocket-cut-nla:app-settings', JSON.stringify(prefs));
   } catch {
@@ -1187,6 +1191,7 @@ subs.add(() => {
 export const blobFor = mediaBlob;
 
 setAwakeMode(state.prefs.awake);
+applyReduceMotion(state.prefs.reduceMotion);
 onProxyWork((working) => set({ preparing: working }));
 onProxyProgress((id, p) => {
   const next = { ...state.proxyProgress };

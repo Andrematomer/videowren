@@ -53,7 +53,9 @@ function BarGroup({ label, two, children }: { label: string; two?: boolean; chil
     const i = kids.indexOf(b);
     // the long side of the capsule sets how deep the lean is (the same lean on a short capsule and a long one)
     g.style.setProperty('--gl', `${Math.max(g.offsetWidth, g.offsetHeight)}px`);
-    g.dataset.press = i === 0 ? 'first' : i === kids.length - 1 ? 'last' : 'mid';
+    const which = i === 0 ? 'first' : i === kids.length - 1 ? 'last' : 'mid';
+    g.dataset.origin = which; // stays after the release: the swell shrinks back around the same end
+    g.dataset.press = which;
     const t0 = performance.now();
     const end = () => {
       window.removeEventListener('pointerup', end);
@@ -614,7 +616,7 @@ export function Timeline() {
   useEffect(() => {
     const bar = tlRoot.current?.querySelector('.tl-bar') as HTMLElement | null;
     if (!bar) return;
-    const check = () => setZoomRoom(bar.closest('.app.side') ? bar.clientHeight >= 452 : bar.clientWidth >= 480);
+    const check = () => setZoomRoom(bar.closest('.app.side') ? bar.clientHeight >= 490 : bar.clientWidth >= 480);
     const ro = new ResizeObserver(check);
     ro.observe(bar);
     check();
@@ -630,6 +632,15 @@ export function Timeline() {
   const trimTick = useRef(snapTicker());
   const [snapAt, setSnapAt] = useState<number | null>(null);
   const [pulseN, setPulseN] = useState(0); // counts the catches, so the diamond that was caught restarts its pop each time
+  // the white outline grows off the diamond when the finger lets go while the line holds on it (n restarts it each time)
+  const [ring, setRing] = useState<{ n: number; at: number } | null>(null);
+  const ringedAt = useRef<number | null>(null);
+  const ringIfSnapped = () => {
+    const at = snapRef.current;
+    if (at == null || ringedAt.current === at) return;
+    ringedAt.current = at;
+    setRing((r) => ({ n: (r?.n ?? 0) + 1, at }));
+  };
   const touching = useRef(false);
   /** after the hand has let go for a moment, the content slides to where the line is (never while a finger is still down) */
   const armSettle = () => {
@@ -638,6 +649,7 @@ export function Timeline() {
     settle.current = window.setTimeout(() => {
       lastUser.current = 0;
       const e2 = scroller.current;
+      ringIfSnapped();
       if (e2 && !pinching.current && !touching.current && getState().carrying !== 'tray') {
         // (a pile carried over the timeline scrolls it by itself; the line stays where it was, so sliding back to it would throw the view to the start)
         const want = getState().playhead * live.current.pps;
@@ -675,13 +687,14 @@ export function Timeline() {
       }
       if (hit != null) {
         at = hit;
-        if (hit !== snapRef.current) setPulseN((n) => n + 1);
+        if (hit !== snapRef.current) (setPulseN((n) => n + 1), setRing(null), (ringedAt.current = null));
         try {
           haptic(6);
         } catch {
           /* not supported */
         }
       }
+      if (hit == null) ringedAt.current = null;
       snapRef.current = hit;
       setSnapAt(hit);
     }
@@ -715,6 +728,7 @@ export function Timeline() {
     const dist = (e: TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY);
     const start = (e: TouchEvent) => {
       touching.current = true;
+      (ringedAt.current = null), setRing(null);
       engine.holding = true; // no full-size frame while a finger holds the position
       cancelAnimationFrame(glide.current);
       clearTimeout(settle.current);
@@ -762,6 +776,7 @@ export function Timeline() {
     const end = (e: TouchEvent) => {
       if (e.touches.length === 0) {
         touching.current = false;
+        ringIfSnapped();
         armSettle();
         engine.letGo();
       }
@@ -794,6 +809,7 @@ export function Timeline() {
       const onStrip = !!(e.target as Element).closest('.strip-clip');
       if ((e.pointerType !== 'mouse' && e.pointerType !== 'pen') || e.button !== 0 || (e.target as Element).closest('.trim-h, .tl-ruler') || (!onStrip && (e.target as Element).closest('button'))) return;
       touching.current = true;
+      (ringedAt.current = null), setRing(null);
       engine.holding = true;
       clearTimeout(settle.current);
       pm = { id: e.pointerId, x: e.clientX, left: el.scrollLeft, top: el.scrollTop, y: e.clientY, pps0: live.current.pps, axis: null, onStrip };
@@ -834,7 +850,7 @@ export function Timeline() {
       }
     };
     const mUp = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' || e.pointerType === 'pen') (touching.current = false), armSettle(), engine.letGo();
+      if (e.pointerType === 'mouse' || e.pointerType === 'pen') (touching.current = false), ringIfSnapped(), armSettle(), engine.letGo();
       if (!pm || pm.id !== e.pointerId) return;
       const was = pm.axis;
       pm = null;
@@ -1981,7 +1997,12 @@ export function Timeline() {
                         if (x < -1 || x > w + 1) return null;
                         const hit = Math.abs(tlTime(c, t) - playhead) < 0.5 / Math.max(1, fps);
                         const caught = snapAt != null && Math.abs(tlTime(c, t) - snapAt) < 1e-4;
-                        return <i key={caught ? `${t}p${pulseN}` : t} class={`kf ${hit ? 'hit' : ''} ${caught ? 'caught' : ''}`} style={{ left: `${x}px` }} />;
+                        const rung = ring != null && Math.abs(tlTime(c, t) - ring.at) < 1e-4;
+                        return (
+                          <i key={caught ? `${t}p${pulseN}` : t} class={`kf ${hit ? 'hit' : ''} ${caught ? 'caught' : ''}`} style={{ left: `${x}px` }}>
+                            {rung && <b key={ring.n} class="kf-ring" />}
+                          </i>
+                        );
                       })}
                     </span>
                   ))}
@@ -1991,7 +2012,12 @@ export function Timeline() {
                         const x = ((t - start) / c.speed) * pps;
                         if (x < -1 || x > w + 1) return null;
                         const caught = snapAt != null && Math.abs(tlTime(c, t) - snapAt) < 1e-4;
-                        return <i key={caught ? `${t}p${pulseN}` : t} class={`kf ${caught ? 'caught' : ''}`} style={{ left: `${x}px` }} />;
+                        const rung = ring != null && Math.abs(tlTime(c, t) - ring.at) < 1e-4;
+                        return (
+                          <i key={caught ? `${t}p${pulseN}` : t} class={`kf ${caught ? 'caught' : ''}`} style={{ left: `${x}px` }}>
+                            {rung && <b key={ring.n} class="kf-ring" />}
+                          </i>
+                        );
                       })}
                     </span>
                   )}

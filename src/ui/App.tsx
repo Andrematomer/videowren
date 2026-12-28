@@ -16,7 +16,7 @@ import { Drawer, TabBar } from './Drawer.tsx';
 import { SettingsSheet } from './SettingsSheet.tsx';
 import { saveFrame } from '../frame.ts';
 import { say as hint } from '../hud.ts';
-import { SIDE_BAR, SIDE_TABS, useSide } from '../layout.ts';
+import { SIDE_BAR, SIDE_TABS, useSide, useWindowSize } from '../layout.ts';
 import { aim, dragCtl, lift, liftX, showDropPreview, whereAt } from '../dropAim.ts';
 import { isAudioFile, isImageFile } from '../media.ts';
 import { Timeline } from './Timeline.tsx';
@@ -49,12 +49,7 @@ export function App() {
   const slide = useStore((s) => s.slide);
   const side = useSide();
   // preview beside the timeline: the preview column's width (the middle bar's column sits between the two)
-  const [vw, setVw] = useState(window.innerWidth);
-  useEffect(() => {
-    const f = () => setVw(window.innerWidth);
-    window.addEventListener('resize', f);
-    return () => window.removeEventListener('resize', f);
-  }, []);
+  const vw = useWindowSize().w;
   const [pvWish, setPvWish] = useState(() => {
     try {
       return Number(localStorage.getItem('pocket-cut-nla:pv-width')) || 0;

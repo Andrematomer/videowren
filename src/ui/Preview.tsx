@@ -11,6 +11,7 @@ import { activeAt, fmtTime, totalOf } from '../timeline.ts';
 import type { Clip, Crop, View } from '../types.ts';
 import { Pause, Play } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
+import { motionMs } from '../motion.ts';
 
 export function Preview() {
   const project = useStore((s) => s.project);
@@ -437,7 +438,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const a = sAnim.current;
     if (!a) return;
     const now = performance.now();
-    a.k = Math.max(0, Math.min(1, a.k + (a.dir * (now - a.t)) / 240));
+    a.k = Math.max(0, Math.min(1, a.k + (a.dir * (now - a.t)) / motionMs(240)));
     a.t = now;
     const f = a.fix ?? live.current;
     if (!f) return void (sAnim.current = null);
@@ -495,7 +496,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     const c1: Crop = plain ? { l: 0, t: 0, r: 0, b: 0 } : rc;
     const dRot = normAngle(r.view.rot - from.rot);
     const t0 = performance.now();
-    const T_MS = 260;
+    const T_MS = motionMs(260);
     const tick = () => {
       const k = Math.min(1, (performance.now() - t0) / T_MS);
       const e = 1 - Math.pow(1 - k, 3);
@@ -1030,7 +1031,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
   /** the pictures slide from where they are to their new placement (same easing as a half or quarter placement), then the change is stored */
   const glide = (moves: [number, View, View][], done: () => void) => {
     const t0 = performance.now();
-    const T_MS = 260;
+    const T_MS = motionMs(260);
     const tick = () => {
       const k = Math.min(1, (performance.now() - t0) / T_MS);
       const e = 1 - Math.pow(1 - k, 3);

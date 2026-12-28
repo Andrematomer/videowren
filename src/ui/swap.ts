@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { reducedMotion } from '../motion.ts';
 
 /**
  * When `key` changes between two real values, the old content slides down and fades (swap-out) FIRST,
  * and only then the new content takes its place and slides back up (swap-in). Going from or to
  * "nothing" (key '') changes at once: that is an opening or closing, which has its own animation.
  */
-export function useSwap<T>(value: T, key: string, ms = 120): { shown: T; cls: string } {
+export function useSwap<T>(value: T, key: string, ms0 = 120): { shown: T; cls: string } {
+  const ms = reducedMotion() ? 0 : ms0;
   const [st, setSt] = useState<{ key: string; phase: '' | 'in' }>({ key, phase: '' });
   const last = useRef(value);
   const latest = useRef(value);
