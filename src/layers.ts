@@ -1,5 +1,5 @@
 import { drawFrame, type DrawOptions } from './geometry.ts';
-import type { Clip, Fx, Grade } from './types.ts';
+import type { ChromaKey, Clip, Fx, Grade } from './types.ts';
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -7,6 +7,15 @@ export const NO_GRADE: Grade = { brightness: 0, contrast: 0, saturation: 0, warm
 
 export const isGraded = (g?: Grade): g is Grade => !!g && (g.brightness !== 0 || g.contrast !== 0 || g.saturation !== 0 || g.warmth !== 0 || (g.hue ?? 0) !== 0);
 
+/** the colour of a key as the two chroma numbers (Cb, Cr) of the shader's colour plane */
+export function keyChroma(hex: string): [number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  const v = m ? parseInt(m[1]!, 16) : 0x00b140;
+  const r = ((v >> 16) & 255) / 255;
+  const g = ((v >> 8) & 255) / 255;
+  const b = (v & 255) / 255;
+  return [-0.168736 * r - 0.331264 * g + 0.5 * b, 0.5 * r - 0.418688 * g - 0.081312 * b];
+}
 export const NO_FX: Fx = { vignette: 0, sharpness: 0, pixelate: 0, chroma: 0, emboss: 0, deepfry: 0 };
 
 /** the blur of a full -100 on the Sharpness slider (it was the 25 of the old Blur slider) */
@@ -42,9 +51,11 @@ export function gradePixel(rgb: [number, number, number], g: Grade): [number, nu
 }
 
 const VERT = `attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}`;
-const FRAG = `precision mediump float;varying vec2 uv;uniform sampler2D tex;uniform vec4 g;uniform vec4 e1;uniform vec4 e2;uniform vec4 cr;uniform vec2 px;uniform float rings;uniform float pv;
+const FRAG = `precision mediump float;varying vec2 uv;uniform sampler2D tex;uniform vec4 g;uniform vec4 e1;uniform vec4 e2;uniform vec4 cr;uniform vec2 px;uniform float rings;uniform float pv;uniform vec4 ck;uniform vec3 ck2;
 const vec3 W=vec3(.2126,.7152,.0722);
 vec4 S(vec2 p){return texture2D(tex,p);}
+vec2 CC(vec3 c){return vec2(-.168736*c.r-.331264*c.g+.5*c.b,.5*c.r-.418688*c.g-.081312*c.b);}
+float KA(vec2 p){vec4 s=S(p);vec3 u=s.a>0.?s.rgb/s.a:s.rgb;float d=distance(CC(u),ck2.xy);return smoothstep(ck.y,ck.y+.07,d);}
 vec4 B(vec2 p,float r){vec4 s=S(p);float n=1.;vec2 k=vec2(1.,px.y/px.x);
 for(int j=0;j<8;j++){if(float(j)>=rings)break;float rr=r*float(j+1)/rings;float off=float(j)*.4;
 for(int i=0;i<8;i++){float a=float(i)*.785398+off;s+=S(p+vec2(cos(a),sin(a))*k*rr);n+=1.;}}
@@ -69,6 +80,19 @@ if(pv>0.){vec2 bc=floor(uv*vec2(135.,135.*px.x/px.y));float hb=fract(sin(dot(bc,
 if(e2.w!=0.){float ha=e2.w*3.14159265;float hc=cos(ha);float hs=sin(ha);mat3 hm=mat3(.213+.787*hc-.213*hs,.213-.213*hc+.143*hs,.213-.213*hc-.787*hs,.715-.715*hc-.715*hs,.715+.285*hc+.14*hs,.715-.715*hc+.715*hs,.072-.072*hc+.928*hs,.072-.072*hc-.283*hs,.072+.928*hc+.072*hs);r=clamp(hm*r,0.,1.);}
 if(e2.z!=0.){vec2 eo=vec2(.0022)*k;float sg=e2.z>0.?1.:-1.;float am=abs(e2.z);float emb=(dot(S(p-eo).rgb,W)-dot(S(p+eo).rgb,W))*sg;float ye=dot(r,W);r=clamp(vec3(ye)+(r-vec3(ye))*(1.+am*1.8),0.,1.);r=clamp(mix(r,vec3(.5),am*.55)+vec3(emb*am*3.),0.,1.);}
 if(e1.x!=0.){vec2 vu=(uv-cr.xy)/max(vec2(1.-cr.x-cr.z,1.-cr.y-cr.w),vec2(.001));float m=smoothstep(.2,1.,distance(vu,vec2(.5))*1.4142)*abs(e1.x)*.95;r=e1.x>0.?r*(1.-m):mix(r,vec3(1.),m);}
+if(ck.x>0.){
+float ka=KA(p);
+float off=ck.z;float fe=ck.w;
+float rr=max(abs(off)*.006,fe*.012);
+if(rr>0.){float sum=ka;float n=1.;
+for(int j=0;j<2;j++){float rj=rr*float(j+1)*.5;float o2=float(j)*.4;
+for(int i=0;i<8;i++){float a=float(i)*.785398+o2;sum+=KA(p+vec2(cos(a),sin(a))*k*rj);n+=1.;}}
+float b=sum/n;float t=.5+off*.45;float w=.03+fe*.42;
+ka=smoothstep(t-w,t+w,b);}
+float kl=length(ck2.xy);
+if(kl>.001&&ck2.z>0.){float y2=dot(r,vec3(.299,.587,.114));vec2 cc=CC(r);vec2 un=ck2.xy/kl;cc-=max(0.,dot(cc,un))*un*ck2.z;
+r=clamp(vec3(y2+1.402*cc.y,y2-.344136*cc.x-.714136*cc.y,y2+1.772*cc.x),0.,1.);}
+c.a*=ka;}
 gl_FragColor=vec4(r*c.a,c.a);}`;
 
 interface Gl {
@@ -82,6 +106,8 @@ interface Gl {
   px: WebGLUniformLocation;
   rings: WebGLUniformLocation;
   pv: WebGLUniformLocation;
+  ck: WebGLUniformLocation;
+  ck2: WebGLUniformLocation;
 }
 
 let shared: Gl | null | undefined;
@@ -119,7 +145,7 @@ function setup(): Gl | null {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    shared = { canvas, gl, tex, loc: gl.getUniformLocation(prog, 'g')!, e1: gl.getUniformLocation(prog, 'e1')!, e2: gl.getUniformLocation(prog, 'e2')!, cr: gl.getUniformLocation(prog, 'cr')!, px: gl.getUniformLocation(prog, 'px')!, rings: gl.getUniformLocation(prog, 'rings')!, pv: gl.getUniformLocation(prog, 'pv')! };
+    shared = { canvas, gl, tex, loc: gl.getUniformLocation(prog, 'g')!, e1: gl.getUniformLocation(prog, 'e1')!, e2: gl.getUniformLocation(prog, 'e2')!, cr: gl.getUniformLocation(prog, 'cr')!, px: gl.getUniformLocation(prog, 'px')!, rings: gl.getUniformLocation(prog, 'rings')!, pv: gl.getUniformLocation(prog, 'pv')!, ck: gl.getUniformLocation(prog, 'ck')!, ck2: gl.getUniformLocation(prog, 'ck2')! };
   } catch {
     shared = null;
   }
@@ -129,14 +155,14 @@ function setup(): Gl | null {
 const MAX_SIDE = 3840;
 
 /** Runs the picture through the grading shader. Returns the shared graded canvas (use it at once), or null when WebGL is missing. */
-function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, hq: boolean, crop?: Clip['crop'], again = true): { img: CanvasImageSource; w: number; h: number } | null {
+function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, hq: boolean, crop?: Clip['crop'], keying?: ChromaKey, again = true): { img: CanvasImageSource; w: number; h: number } | null {
   const s = setup();
   if (!s) return null;
   // iOS takes the graphics context away when a heavy shader (every effect at once) runs too long, and never gives it back: everything drawn through it
   // stays blank until the app restarts. A lost context is dropped here and a new one is made.
   if (s.gl.isContextLost()) {
     shared = undefined;
-    return again ? grade(src, w, h, g, fx, hq, crop, false) : null;
+    return again ? grade(src, w, h, g, fx, hq, crop, keying, false) : null;
   }
   const n = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   const k = Math.min(1, MAX_SIDE / Math.max(w, h));
@@ -162,10 +188,16 @@ function grade(src: CanvasImageSource, w: number, h: number, g: Grade, fx: Fx, h
     gl.uniform2f(s.px, 1 / gw, 1 / gh);
     // the preview is drawn small, which smooths away the crunch of the deep fry: it gets coarser, noisier steps to look like the final picture
     gl.uniform1f(s.pv, hq ? 0 : 1);
+    if (keying) {
+      const [cb, cr] = keyChroma(keying.color);
+      // similarity 0..1 is a distance in the colour plane of 0..0.45
+      gl.uniform4f(s.ck, 1, n(keying.similarity) * 0.45, n(keying.offset), n(keying.feather));
+      gl.uniform3f(s.ck2, cb, cr, n(keying.spill));
+    } else gl.uniform4f(s.ck, 0, 0, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (gl.isContextLost()) {
       shared = undefined;
-      return again ? grade(src, w, h, g, fx, hq, crop, false) : null;
+      return again ? grade(src, w, h, g, fx, hq, crop, keying, false) : null;
     }
     return { img: s.canvas as CanvasImageSource, w: gw, h: gh };
   } catch {
@@ -180,6 +212,7 @@ export interface LayerLook {
   /** export quality: more blur samples */
   hq?: boolean;
   crop?: Clip['crop'];
+  keying?: ChromaKey;
 }
 
 let snapCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
@@ -203,8 +236,8 @@ export function applyAdjustment(ctx: Ctx2D, w: number, h: number, look: LayerLoo
 export function drawLayer(ctx: Ctx2D, src: CanvasImageSource, sw: number, sh: number, look: LayerLook, o: DrawOptions): void {
   const opts: DrawOptions = { ...o, alpha: look.opacity ?? 1, crop: look.crop };
   // the shader runs only when a grade or an effect is set; effects at 0 cost nothing
-  if (isGraded(look.grade) || isFx(look.fx)) {
-    const r = grade(src, sw, sh, look.grade ?? NO_GRADE, look.fx ?? NO_FX, !!look.hq, look.crop);
+  if (isGraded(look.grade) || isFx(look.fx) || look.keying) {
+    const r = grade(src, sw, sh, look.grade ?? NO_GRADE, look.fx ?? NO_FX, !!look.hq, look.crop, look.keying);
     if (r) {
       drawFrame(ctx, r.img, sw, sh, { ...opts, srcW: r.w, srcH: r.h });
       return;

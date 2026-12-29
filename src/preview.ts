@@ -144,6 +144,8 @@ export class PreviewEngine {
   }
   /** crop being dragged on screen (not yet saved to the clip) */
   cropLive: { index: number; crop: Crop } | null = null;
+  /** the index of the strip whose chroma key colour is being picked (shown without the key so its colour can be taken), or -1 */
+  keyPicking = -1;
   /** while cutting, the whole uncropped picture is drawn faintly behind the cut one */
   ghost = false;
   /**
@@ -431,7 +433,7 @@ export class PreviewEngine {
       if (!clip || !media || media.kind === 'audio') continue;
       const o = { outW: canvas.width, outH: canvas.height, view: this.liveMany?.get(i) ?? (this.live && this.live.index === i ? this.live.view : clip.view), keepBackground: true };
       // effects are off while a picture is being moved, turned or cropped, and come back on release
-      const look = { opacity: clip.opacity, grade: clip.grade, fx: clip.fx, crop: this.cropLive && this.cropLive.index === i ? this.cropLive.crop : clip.crop };
+      const look = { opacity: clip.opacity, grade: clip.grade, fx: clip.fx, crop: this.cropLive && this.cropLive.index === i ? this.cropLive.crop : clip.crop, keying: this.keyPicking === i ? undefined : clip.keying };
       if (media.adjust) {
         applyAdjustment(ctx, canvas.width, canvas.height, look);
         continue;

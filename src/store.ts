@@ -13,7 +13,7 @@ import { activeAt, clipDuration, clipEnd, endOfTrack, overwriteOverlaps, freeTra
 import { NO_FX } from './layers.ts';
 import { DEFAULT_SETTINGS, emptyProject, type Clip, type Fx, type ExportSettings, type MediaInfo, type Project, type TextLayout, type View } from './types.ts';
 
-export type Tool = 'replace' | 'speed' | 'audio' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline' | 'appearance';
+export type Tool = 'replace' | 'speed' | 'audio' | 'look' | 'effects' | 'clip' | 'text' | 'color' | 'font' | 'outline' | 'appearance' | 'tools';
 export type Sheet = 'none' | 'export' | 'settings' | 'canvas' | 'help' | 'import';
 
 export interface Toast {
@@ -63,6 +63,8 @@ export interface State {
   recording: { at: number } | null;
   /** the crop handles are shown on the preview */
   boxMode: boolean;
+  /** the chroma key colour is being picked: a tap on the picture takes the colour under it */
+  keyPick: boolean;
   /** the text clip being edited (index), or null when a new text is being made */
   textEdit: number | null;
   /** 0..1 per sound key while a clip's sound is being prepared for the preview */
@@ -145,6 +147,7 @@ let state: State = {
   preparing: false,
   drawer: null,
   gap: null,
+  keyPick: false,
   locked: false,
   slide: false,
   handles: false,
@@ -1285,8 +1288,8 @@ export function resetClips(indices: number[]): void {
       const m = p.media[c.mediaId];
       if (!ids.has(c.id) || !m) return c;
       const zoom = m.solid !== undefined ? fillZoom(m.width, m.height, 0, out.w, out.h) : m.text !== undefined ? 0.8 : 1;
-      const { opacity: _o, grade: _g, fx: _f, afx: _a, crop: _c, keys: _k, ...rest } = c;
-      void _o, void _g, void _f, void _a, void _c, void _k;
+      const { opacity: _o, grade: _g, fx: _f, afx: _a, crop: _c, keys: _k, keying: _ck, ...rest } = c;
+      void _o, void _g, void _f, void _a, void _c, void _k, void _ck;
       return { ...rest, view: { ...IDENTITY_VIEW, zoom }, volume: 1, keepPitch: true };
     }),
   }));

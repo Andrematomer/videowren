@@ -362,7 +362,7 @@ export async function exportProject(
             const src = srcs.get(clip.mediaId)!;
             if (project.media[clip.mediaId]?.kind === 'audio') continue;
             const o = { outW, outH, view: clip.view, keepBackground: true };
-            const look = { opacity: clip.opacity, grade: clip.grade, fx: clip.fx, hq: true, crop: clip.crop };
+            const look = { opacity: clip.opacity, grade: clip.grade, fx: clip.fx, hq: true, crop: clip.crop, keying: clip.keying };
             if (project.media[clip.mediaId]?.adjust) {
               applyAdjustment(ctx, outW, outH, look);
               continue;
@@ -461,7 +461,7 @@ export async function exportFrame(project: Project, getBlob: (mediaId: string) =
       const media = project.media[clip.mediaId];
       if (!media || media.kind === 'audio') continue;
       const o = { outW, outH, view: clip.view, keepBackground: true };
-      const look = { opacity: clip.opacity, grade: clip.grade, fx: clip.fx, hq: true, crop: clip.crop };
+      const look = { opacity: clip.opacity, grade: clip.grade, fx: clip.fx, hq: true, crop: clip.crop, keying: clip.keying };
       if (media.adjust) {
         applyAdjustment(ctx, outW, outH, look);
         continue;

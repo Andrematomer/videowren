@@ -80,6 +80,20 @@ export interface Afx {
   muffle: number;
 }
 
+/** chroma key: the picture's pixels that look like `color` become see-through, so the strips on lower lanes show through them */
+export interface ChromaKey {
+  /** the colour to remove, '#rrggbb' */
+  color: string;
+  /** 0..1: how far from the colour a pixel can be and still go (more = more goes) */
+  similarity: number;
+  /** -1..1: above 0 the kept picture is eaten away at its edge, below 0 it spreads out over the removed part */
+  offset: number;
+  /** 0..1: softness of the edge */
+  feather: number;
+  /** 0..1: how much of the colour that bounced onto the kept picture (the green glow at the edges) is taken out */
+  spill: number;
+}
+
 export interface Crop {
   l: number;
   t: number;
@@ -129,6 +143,8 @@ export interface Clip {
   afx?: Afx;
   /** the part of each side that is cut off, 0..1 of the picture's size */
   crop?: Crop;
+  /** chroma key (missing = off); videos and pictures only */
+  keying?: ChromaKey;
   /** animated values (missing = nothing is animated) */
   keys?: Keys;
   /** lane: higher lanes are drawn on top; audio clips live on lane -1 and below */

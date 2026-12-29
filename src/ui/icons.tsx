@@ -393,3 +393,14 @@ export const JustifyAll = () => (
     <path d="M3 5h18M3 12h18M3 19h18" />
   </I>
 );
+
+export const ToolsIcon = () => (
+  <I>
+    <path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3.5 17.2a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.3-.6-.6-2.3z" />
+  </I>
+);
+export const Eyedropper = () => (
+  <I>
+    <path d="M14.5 5.5l4 4M17 3l4 4-2 2-4-4zM13 7.5l-8.5 8.5V19.5H8L16.5 11" />
+  </I>
+);

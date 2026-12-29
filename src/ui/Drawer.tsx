@@ -11,9 +11,10 @@ import { engine } from '../engine.ts';
 import { KEY_LABEL, hasKeyAt, sameKey, srcTime } from '../keys.ts';
 import type { KeyName } from '../types.ts';
 import { LevelBar } from './LevelBar.tsx';
+import { ToolsPanel } from './ToolsPanel.tsx';
 import { micLevel } from '../recorder.ts';
 import { ReplacePanel } from './ImportSheet.tsx';
-import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, OutlineIcon, DiamondIcon, SquarePlus, AlignStart, AlignCenter, AlignEnd, JustifyStart, JustifyCenter, JustifyEnd, JustifyAll } from './icons.tsx';
+import { MicIcon, SpeakerIcon, ReplaceIcon, ImportIcon, Download, Effects, ToolsIcon, Gear, Help, Look, Mute, Sound, Speed, PaintBucket, TextIcon, OutlineIcon, DiamondIcon, SquarePlus, AlignStart, AlignCenter, AlignEnd, JustifyStart, JustifyCenter, JustifyEnd, JustifyAll } from './icons.tsx';
 import { Slider } from './Slider.tsx';
 import { useSwap } from './swap.ts';
 import { motionMs } from '../motion.ts';
@@ -40,11 +41,12 @@ const TABS: TabDef[] = [
   { key: 'text', name: 'Text', icon: TextIcon },
   { key: 'color', name: 'Color', icon: () => <PaintBucket /> },
   { key: 'outline', name: 'Outline', icon: OutlineIcon },
-  { key: 'appearance', name: 'Appearance', icon: () => <PaintBucket /> },
+  { key: 'appearance', name: 'Font', icon: () => <PaintBucket /> },
   { key: 'speed', name: 'Speed', icon: Speed },
   { key: 'audio', name: 'Audio', icon: Sound },
-  { key: 'look', name: 'Adjustment', icon: Look },
-  { key: 'effects', name: 'Visual', icon: Effects },
+  { key: 'tools', name: 'Tools', icon: ToolsIcon },
+  { key: 'look', name: 'Look', icon: Look },
+  { key: 'effects', name: 'VFX', icon: Effects },
 ];
 
 /** which tabs make sense for a clip of this media */
@@ -56,9 +58,9 @@ export function tabsFor(m: MediaInfo | undefined): Tool[] {
 function tabsOf(m: MediaInfo): Tool[] {
   if (m.text !== undefined) return ['text', 'appearance', 'look', 'effects'];
   if (m.solid !== undefined) return ['color', 'look', 'effects'];
-  if (m.kind === 'image') return ['look', 'effects'];
+  if (m.kind === 'image') return ['tools', 'look', 'effects'];
   if (m.kind === 'audio') return ['speed', 'audio'];
-  return m.hasAudio ? ['speed', 'audio', 'look', 'effects'] : ['speed', 'look', 'effects'];
+  return m.hasAudio ? ['speed', 'audio', 'tools', 'look', 'effects'] : ['speed', 'tools', 'look', 'effects'];
 }
 
 /**
@@ -490,6 +492,8 @@ export function Drawer() {
             {fxRow('Deepfry', 'deepfry')}
           </section>
         )}
+
+        {tab === 'tools' && <ToolsPanel clip={clip} index={index} media={media} row={row} each={each} />}
 
         {tab === 'look' && (
           <section>

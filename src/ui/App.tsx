@@ -396,7 +396,7 @@ export function App() {
       const st = getState();
       if (st.sheet === 'none' && !st.drawer) return;
       const el = e.target as Element | null;
-      if (el?.closest?.('.drawer, .tabbar, .toast, .lock-veil, header.top')) return;
+      if (el?.closest?.('.drawer, .tabbar, .toast, .lock-veil, header.top, .key-pick')) return;
       if (st.sheet !== 'none') {
         if (st.exporting) return; // an export that is running is never cancelled by a stray touch
         set({ sheet: 'none' });

@@ -26,6 +26,22 @@ export function Preview() {
   const here = useStore(selectionHere);
   const exporting = useStore((s) => s.exporting);
   const media = clip && project.media[clip.mediaId];
+  const keyPick = useStore((s) => s.keyPick);
+  const drawerNow = useStore((s) => s.drawer);
+
+  // picking the chroma key colour: the strip is shown without its key, so the colour under the finger is the real one
+  useEffect(() => {
+    const on = keyPick && !!clip && !!clip.keying && here && drawerNow === 'tools';
+    engine.keyPicking = on ? selected : -1;
+    engine.draw();
+    if (keyPick && !on) set({ keyPick: false });
+  }, [keyPick, selected, clip?.id, here, drawerNow]);
+  useEffect(
+    () => () => {
+      engine.keyPicking = -1;
+    },
+    [],
+  );
 
   // the preview always has the shape of the exported video, so the picture can be placed on it directly
   const o = outputSize(project);
@@ -104,6 +120,7 @@ export function Preview() {
         {box.w > 0 && <Gestures boxW={box.w} boxH={box.h} />}
         {box.w > 0 && clip && media && here && <TransformBox boxW={box.w} boxH={box.h} />}
         {box.w > 0 && <GroupBox boxW={box.w} boxH={box.h} />}
+        {box.w > 0 && keyPick && clip && <KeyPicker canvas={canvas} index={selected} />}
         {busy && <div class="overlay-note">{busy}</div>}
         {box.w > 0 && <BuildPies boxW={box.w} boxH={box.h} />}
       </div>
@@ -111,6 +128,56 @@ export function Preview() {
   );
 }
 
+
+/** Picking the chroma key colour: a finger (or the mouse) on the picture shows the colour under it in a ring, and letting go takes it. */
+function KeyPicker({ canvas, index }: { canvas: { current: HTMLCanvasElement | null }; index: number }) {
+  const [pt, setPt] = useState<{ x: number; y: number; c: string } | null>(null);
+  const sample = (e: PointerEvent): { x: number; y: number; c: string } | null => {
+    const cv = canvas.current;
+    const ctx = cv?.getContext('2d');
+    if (!cv || !ctx) return null;
+    const r = cv.getBoundingClientRect();
+    const cx = Math.max(0, Math.min(cv.width - 1, Math.round(((e.clientX - r.left) / r.width) * cv.width)));
+    const cy = Math.max(0, Math.min(cv.height - 1, Math.round(((e.clientY - r.top) / r.height) * cv.height)));
+    const R = 2; // the average of a small square: video noise must not decide the colour
+    const x0 = Math.max(0, cx - R);
+    const y0 = Math.max(0, cy - R);
+    const w = Math.min(cv.width, cx + R + 1) - x0;
+    const h = Math.min(cv.height, cy + R + 1) - y0;
+    const d = ctx.getImageData(x0, y0, w, h).data;
+    let rr = 0;
+    let gg = 0;
+    let bb = 0;
+    const n = w * h;
+    for (let i = 0; i < d.length; i += 4) (rr += d[i]!), (gg += d[i + 1]!), (bb += d[i + 2]!);
+    const hex = (v: number) => Math.round(v / n).toString(16).padStart(2, '0');
+    return { x: e.clientX - r.left, y: e.clientY - r.top, c: `#${hex(rr)}${hex(gg)}${hex(bb)}` };
+  };
+  const commit = (c: string) => {
+    const cur = getState().project.clips[index];
+    if (cur?.keying) updateClip(index, { keying: { ...cur.keying, color: c } });
+    set({ keyPick: false });
+  };
+  return (
+    <div
+      class="key-pick"
+      onPointerDown={(e) => {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        setPt(sample(e));
+      }}
+      onPointerMove={(e) => pt && setPt(sample(e))}
+      onPointerUp={(e) => {
+        const s = sample(e);
+        setPt(null);
+        if (s) commit(s.c);
+      }}
+      onPointerCancel={() => setPt(null)}
+    >
+      <div class="key-pick-note">Tap the colour to remove</div>
+      {pt && <div class="key-loupe" style={{ left: `${pt.x}px`, top: `${pt.y}px`, '--c': pt.c }} />}
+    </div>
+  );
+}
 
 /**
  * A note in the middle of every picture on screen whose video is still being prepared for the preview. The note belongs to the
