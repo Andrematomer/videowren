@@ -75,7 +75,7 @@ function BarGroup({ label, two, children }: { label: string; two?: boolean; chil
 
 /**
  * While a strip is carried the middle bar is gone; its four places to let go of the strip sit on the preview instead, as round outlined buttons in
- * the lower part of it (like the delete button of an Instagram story). The one under the finger grows. The layer follows the preview on every frame
+ * the lower part of it (each button is a square place to let go that touches the next one, so no gap between them shows the hint) (like the delete button of an Instagram story). The one under the finger grows. The layer follows the preview on every frame
  * (the panes slide while the timeline grows), and the buttons are found by the timeline with elementFromPoint.
  */
 function DropTargets({ opt, noReplace }: { opt: string | null; noReplace: boolean }) {
@@ -95,7 +95,7 @@ function DropTargets({ opt, noReplace }: { opt: string | null; noReplace: boolea
         // otherwise they sit side by side at the bottom, smaller when the preview is narrow
         const vert = !!document.querySelector('.app.side');
         el.classList.toggle('vert', vert);
-        el.style.setProperty('--dsz', `${Math.round(Math.max(34, Math.min(54, vert ? (r.height - 70) / 5 : (r.width - 56) / 4.6)))}px`);
+        el.style.setProperty('--dsz', `${Math.round(Math.max(34, Math.min(54, vert ? (r.height - 70) / 5.4 : (r.width - 56) / 5.3)))}px`);
       }
       raf = requestAnimationFrame(place);
     };
@@ -114,7 +114,7 @@ function DropTargets({ opt, noReplace }: { opt: string | null; noReplace: boolea
       <div class="drop-row" role="presentation">
         {items.map(([key, icon]) => (
           <div key={key} data-drop={key} title={DROP_LABEL[key]} class={`drop-opt ${key === 'delete' ? 'danger' : ''} ${opt === key ? 'on' : ''} ${key === 'replace' && noReplace ? 'off' : ''}`}>
-            {icon}
+            <span class="drop-dot">{icon}</span>
           </div>
         ))}
       </div>
@@ -241,8 +241,10 @@ export function Timeline() {
   const [slip, setSlip] = useState<number | null>(null);
   const slipTimer = useRef(0);
   const [viewW, setViewW] = useState(360);
+  const [viewL, setViewL] = useState(0); // where the left edge of the timeline is on the screen
+  const pinX = useRef<number | null>(null); // left-right layout, a strip is carried: the screen place of the yellow line when it was picked up
   const scroller = useRef<HTMLDivElement>(null);
-  const st = useRef<{ id: number; i: number; x0: number; y0: number; x: number; y: number; at0: number; track0: number; scroll0: number; scrollTop0: number; timer: number; active: boolean; raf: number; grab?: number; edge?: 'top' | 'bottom' | null; edgeAt?: number; stage?: boolean; pvAt?: number; opt?: string | null; toast?: string; rl?: number } | null>(null);
+  const st = useRef<{ id: number; i: number; x0: number; y0: number; x: number; y: number; at0: number; track0: number; scroll0: number; scrollTop0: number; timer: number; active: boolean; raf: number; grab?: number; edge?: 'top' | 'bottom' | null; edgeAt?: number; stage?: boolean; pvAt?: number; opt?: string | null; toast?: string } | null>(null);
   const swallow = useRef(false);
 
   const prefRow = useStore((s) => s.prefs.rowScale);
@@ -444,7 +446,15 @@ export function Timeline() {
     for (const h of laneH) (tops.push(y), (y += h + GAP));
   }
   const total = totalOf(clips);
-  const padL = Math.round(viewW / 4); // the yellow line sits a quarter of the way in
+  const normalPad = Math.round(viewW / 4); // the yellow line sits a quarter of the way in
+  // Left-right layout: carrying a strip takes the bars away and the timeline grows to the left, but the yellow line (and the strips) must not move on the screen:
+  // it keeps the place it had when the strip was picked up, until the timeline is back to its normal size
+  if (side && carrying === 'strip' && pinX.current == null) pinX.current = viewL + normalPad;
+  let padL = normalPad;
+  if (pinX.current != null) {
+    padL = Math.max(0, Math.round(pinX.current - viewL));
+    if (carrying !== 'strip' && Math.abs(padL - normalPad) <= 1) (pinX.current = null), (padL = normalPad);
+  }
   // the end of the timeline follows an edge that is being pulled out, so there is room to scroll after it
   const trimEnd = trim && clips[trim.index] ? trim.at + (trim.end - trim.start) / clips[trim.index]!.speed : 0;
   const ghostEnd = ghosts.reduce((m, g) => Math.max(m, g.at + g.dur), 0);
@@ -476,12 +486,19 @@ export function Timeline() {
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => (setViewW(el.clientWidth || 360), setViewH(el.clientHeight || 200)));
+    const measure = () => (setViewW(el.clientWidth || 360), setViewH(el.clientHeight || 200), setViewL(el.getBoundingClientRect().left));
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setViewW(el.clientWidth || 360);
-    setViewH(el.clientHeight || 200);
+    measure();
     return () => ro.disconnect();
   }, []);
+  // the panes change size as soon as a strip is picked up or let go: measure before the screen is drawn, so the yellow line is never drawn in a wrong place
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    setViewW(el.clientWidth || 360);
+    setViewL(el.getBoundingClientRect().left);
+  }, [carrying, side]);
 
   useLayoutEffect(() => {
     if (fit && scroller.current && scroller.current.scrollTop) scroller.current.scrollTop = 0;
@@ -517,22 +534,8 @@ export function Timeline() {
       const el = scroller.current;
       if (el) {
         const box = el.getBoundingClientRect();
-        const L0 = live.current;
         const t = box.top;
         setVTop((v) => (Math.abs(v - t) < 0.5 ? v : t));
-        // Left-right layout: the timeline also grows to the left (the middle bar's column goes away), so its left edge moves. The strip stays under the finger,
-        // and the lanes stay where they were on the screen as far as the scroll position allows
-        const sd = st.current;
-        if (sd && sd.active) {
-          const o = box.left + L0.padL; // where time 0 is on the screen when not scrolled (the yellow line stays a quarter of the way in, so it moves with the width)
-          if (sd.rl === undefined) sd.rl = o;
-          const dl = o - sd.rl;
-          if (Math.abs(dl) > 0.01) {
-            sd.rl = o;
-            el.scrollLeft = Math.max(0, el.scrollLeft + dl);
-            sd.scroll0 += dl;
-          }
-        }
         const an = anchor.current;
         const L = live.current;
         // more lanes than fit: the lane is kept under the finger by scrolling instead
@@ -1246,7 +1249,6 @@ export function Timeline() {
       s.active = true;
       s.scroll0 = el.scrollLeft;
       s.scrollTop0 = el.scrollTop;
-      s.rl = el.getBoundingClientRect().left + live.current.padL;
       s.x0 = s.x;
       s.y0 = s.y;
       engine.pause();
@@ -1563,7 +1565,13 @@ export function Timeline() {
     set({ focus: true, drawer: null, sheet: 'none' });
   };
   const barDown = (e: PointerEvent) => {
-    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0) || barDrag.current) return;
+    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    // a new press means the one before it is over (its release can get lost: the window was moved, the mouse was let go outside the page): never stay stuck on it
+    const stale = barDrag.current;
+    if (stale) {
+      barDrag.current = null;
+      if (stale.drag) (setSizing(false), engine.letGo());
+    }
     const app = document.querySelector('.app') as HTMLElement | null;
     const stage = document.querySelector('.stage') as HTMLElement | null;
     if (!app || !stage) return;
@@ -1633,6 +1641,22 @@ export function Timeline() {
     }
     saveTlH();
   };
+  // the release of a press on the divider can be missed by the divider itself (let go outside the window, the window moved, another app took the focus): end it from the window
+  useEffect(() => {
+    const end = (e: Event) => {
+      const d = barDrag.current;
+      if (!d) return;
+      barUp(e instanceof PointerEvent ? e : ({ pointerId: d.id, type: 'pointercancel' } as PointerEvent));
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    return () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+    };
+  }, []);
   // a pen is not a finger: the browser decides about panning when the pen touches down, so (as on the timeline itself) panning is switched off while a pen hovers
   const penNearBar = (e: PointerEvent) => {
     if (e.pointerType === 'pen') (e.currentTarget as HTMLElement).style.touchAction = 'none';

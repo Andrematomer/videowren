@@ -1529,6 +1529,7 @@ label.cta {
   z-index: 22;
   height: min(310px, 46%);
   overflow-y: auto;
+  overflow-x: hidden; /* a button that grows when touched (.tap) must not make a sideways scroll bar flash up */
   overscroll-behavior: contain;
   background: var(--surface);
   border-top: 1px solid var(--line);
@@ -4317,10 +4318,19 @@ button.tl-time.tap {
 }
 .drop-row {
   display: flex;
-  gap: calc(var(--dsz) * 0.32);
   justify-content: center;
 }
+/* the place to let go is a square that touches the next one (nothing between two buttons: the finger is always over one); only the circle inside is drawn */
 .drop-opt {
+  width: calc(var(--dsz) * 1.32);
+  height: calc(var(--dsz) * 1.32);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.drop-dot {
   width: var(--dsz);
   height: var(--dsz);
   box-sizing: border-box;
@@ -4331,22 +4341,22 @@ button.tl-time.tap {
   border: 2px solid #fff;
   background: transparent;
   color: #fff;
-  pointer-events: auto;
+  pointer-events: none;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
   transition: transform 0.14s cubic-bezier(0.3, 1.3, 0.4, 1), background 0.14s ease;
 }
-.drop-opt svg {
+.drop-dot svg {
   width: 46%;
   height: 46%;
 }
-.drop-opt.on {
+.drop-opt.on .drop-dot {
   transform: scale(1.4);
   background: rgba(255, 255, 255, 0.22);
 }
-.drop-opt.off {
+.drop-opt.off .drop-dot {
   opacity: 0.3;
 }
-.drop-opt.danger.on {
+.drop-opt.danger.on .drop-dot {
   background: rgba(229, 72, 77, 0.55);
 }
 /* left-right layout: the circles stand in a column at the right edge of the preview (next to the middle bar, which is a column too), the hint above them */
@@ -4356,7 +4366,7 @@ button.tl-time.tap {
   padding: 0 16px 0 0;
 }
 .drop-layer.vert .drop-hint {
-  width: var(--dsz);
+  width: calc(var(--dsz) * 1.32);
   display: flex;
   justify-content: center;
   white-space: nowrap;

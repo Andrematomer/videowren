@@ -76,10 +76,14 @@ export function DebugOverlay() {
       if (lines.length > 9) lines.shift();
       dirty = true;
     };
+    // the size of the canvas is read from the canvas itself (it fills the screen by CSS): after a turn of the phone window.innerWidth / innerHeight can still be the old
+    // ones for a moment, and a buffer made from them is stretched on the screen (round touch marks become tall ovals)
+    const boxW = () => canvas.clientWidth || innerWidth;
+    const boxH = () => canvas.clientHeight || innerHeight;
     const fit = () => {
       const d = window.devicePixelRatio || 1;
-      canvas.width = Math.round(innerWidth * d);
-      canvas.height = Math.round(innerHeight * d);
+      canvas.width = Math.round(boxW() * d);
+      canvas.height = Math.round(boxH() * d);
       dirty = true;
     };
     fit();
@@ -171,12 +175,13 @@ export function DebugOverlay() {
       raf = requestAnimationFrame(draw);
       const t = performance.now();
       for (const [id, p] of pts) if (!p.down && p.endedAt && t - p.endedAt > 900) pts.delete(id);
+      if (canvas.width !== Math.round(boxW() * (window.devicePixelRatio || 1)) || canvas.height !== Math.round(boxH() * (window.devicePixelRatio || 1))) fit();
       if (!dirty && !pts.size) return;
       dirty = false;
       const d = window.devicePixelRatio || 1;
       const g = canvas.getContext('2d')!;
       g.setTransform(d, 0, 0, d, 0, 0);
-      g.clearRect(0, 0, innerWidth, innerHeight);
+      g.clearRect(0, 0, boxW(), boxH());
       g.font = '11px ui-monospace, Menlo, Consolas, monospace';
       g.textBaseline = 'top';
       let n = 0;
@@ -201,8 +206,8 @@ export function DebugOverlay() {
         g.stroke();
         const label = `${p.type}#${id} ${Math.round(p.x)},${Math.round(p.y)} p${p.p.toFixed(2)} ${p.down ? 'DOWN' : 'up'}`;
         const w = g.measureText(label).width + 6;
-        const lx = Math.min(Math.max(2, p.x + 30), innerWidth - w - 2);
-        const ly = Math.min(Math.max(2, p.y - 46), innerHeight - 16);
+        const lx = Math.min(Math.max(2, p.x + 30), boxW() - w - 2);
+        const ly = Math.min(Math.max(2, p.y - 46), boxH() - 16);
         g.fillStyle = 'rgba(0,0,0,0.78)';
         g.fillRect(lx, ly, w, 15);
         g.fillStyle = c;
@@ -213,15 +218,15 @@ export function DebugOverlay() {
       // where the safe areas are (red = top, blue = bottom, the home bar sits in it), and where the app and its tab bar end
       const sf = safe();
       g.fillStyle = 'rgba(255,60,60,0.28)';
-      g.fillRect(0, 0, innerWidth, sf.t);
+      g.fillRect(0, 0, boxW(), sf.t);
       g.fillStyle = 'rgba(60,140,255,0.32)';
-      g.fillRect(0, innerHeight - sf.b, innerWidth, sf.b);
+      g.fillRect(0, boxH() - sf.b, boxW(), sf.b);
       // say what the tints are (they are drawn by this view from the safe-area numbers, they are not part of the phone or of the app)
       g.font = '9px ui-monospace, Menlo, Consolas, monospace';
       g.textBaseline = 'middle';
       g.fillStyle = 'rgba(255,255,255,0.85)';
       if (sf.t >= 12) g.fillText(`this tint = top safe area, ${sf.t}px (notch / status bar)`, 4, sf.t / 2);
-      if (sf.b >= 12) g.fillText(`this tint = bottom safe area, ${sf.b}px (home bar)`, 4, innerHeight - sf.b / 2);
+      if (sf.b >= 12) g.fillText(`this tint = bottom safe area, ${sf.b}px (home bar)`, 4, boxH() - sf.b / 2);
       g.textBaseline = 'top';
       const app = rectOf('.app');
       const tab = rectOf('.tabbar');
@@ -235,7 +240,7 @@ export function DebugOverlay() {
       const vv = window.visualViewport;
       const app2 = rectOf('.app');
       const tab2 = rectOf('.tabbar');
-      const screenLine = `win ${innerWidth}x${innerHeight} scr ${screen.width}x${screen.height} vv ${vv ? Math.round(vv.height) : '-'} safe t${sf.t} b${sf.b} l${sf.l} r${sf.r} | app ${app2 ? `${Math.round(app2.top)}-${Math.round(app2.bottom)}` : '-'} tabs ${tab2 ? `${Math.round(tab2.top)}-${Math.round(tab2.bottom)}` : '-'}`;
+      const screenLine = `win ${innerWidth}x${innerHeight} box ${boxW()}x${boxH()} scr ${screen.width}x${screen.height} vv ${vv ? Math.round(vv.height) : '-'} safe t${sf.t} b${sf.b} l${sf.l} r${sf.r} | app ${app2 ? `${Math.round(app2.top)}-${Math.round(app2.bottom)}` : '-'} tabs ${tab2 ? `${Math.round(tab2.top)}-${Math.round(tab2.bottom)}` : '-'}`;
       const standalone = (navigator as unknown as { standalone?: boolean }).standalone;
       const viewLine = `${unitLine()} | doc ${document.documentElement.clientHeight} vvTop ${vv ? Math.round(vv.offsetTop) : '-'} sa ${standalone === undefined ? '-' : standalone ? 1 : 0} ua-os ${osVer}`;
       const texts = [`${platform} | ${n}p ${touches}t`, screenLine, viewLine, ...[...lines].reverse()];
