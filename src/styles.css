@@ -3012,8 +3012,10 @@ button.tl-time.tap {
   color: var(--muted);
   z-index: 3;
 }
-.drawer-head {
-  padding-right: 44px;
+.drawer-head.tip {
+  justify-content: flex-end;
+  min-height: 26px;
+  padding-right: 0;
 }
 
 
@@ -3965,7 +3967,7 @@ button.tl-time.tap {
 /* ---- preview beside the timeline: preview | middle bar as a column | timeline | the tabs as a column ---- */
 .app.side {
   /* as wide as the middle bar's column (52px), plus what the notch takes from that side (less a margin: its depth is smaller than the inset) */
-  --tabs-w: calc(52px + max(0px, env(safe-area-inset-right, 0px) - 12px));
+  --tabs-w: calc(52px + max(0px, var(--notch-r, env(safe-area-inset-right, 0px)) - 12px));
 }
 .app.side .editor {
   display: grid;
@@ -4042,7 +4044,7 @@ button.tl-time.tap {
   height: auto;
   max-height: none;
   padding: 6px 2px 6px 2px;
-  padding-right: calc(2px + max(0px, env(safe-area-inset-right, 0px) - 12px));
+  padding-right: calc(2px + max(0px, var(--notch-r, env(safe-area-inset-right, 0px)) - 12px));
   border-top: 0;
   border-left: 1px solid var(--line);
 }
@@ -4759,4 +4761,26 @@ button.tl-time.tap {
 .key-pick-btn svg {
   width: 18px;
   height: 18px;
+}
+
+/* Project tab: exact size on the left, orientation on the right */
+.two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
+}
+.two-col .size-row {
+  margin-bottom: 0;
+  gap: 6px;
+}
+.two-col .size-in {
+  width: 5.2em;
+}
+.icon-chip {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-width: 0;
+  padding: 0;
 }

@@ -119,6 +119,27 @@ export interface Keys {
   p?: Partial<Record<KeyName, Key[]>>;
 }
 
+/** what the stabilizer measured on a video (the file itself is never changed): how the camera moved, sample by sample */
+export interface Stabilizer {
+  /** the part of the source file that was analysed (seconds) */
+  from: number;
+  to: number;
+  /** when each sample was taken (seconds in the source file, rising) */
+  t: number[];
+  /** the camera path at every sample, 4 numbers each: sideways and up/down (in picture widths), turn (radians), zoom (natural log) */
+  p: number[];
+  /** 0..1: how much of the shake is taken out; 1 is a tripod */
+  strength: number;
+}
+
+/** a correction for one frame, applied about the middle of the picture: moves in picture widths, turns, then zooms */
+export interface StabPose {
+  x: number;
+  y: number;
+  rot: number;
+  s: number;
+}
+
 export interface Clip {
   id: string;
   mediaId: string;
@@ -145,13 +166,15 @@ export interface Clip {
   crop?: Crop;
   /** chroma key (missing = off); videos and pictures only */
   keying?: ChromaKey;
+  /** stabilizer (missing = not analysed); videos only */
+  stab?: Stabilizer;
   /** animated values (missing = nothing is animated) */
   keys?: Keys;
   /** lane: higher lanes are drawn on top; audio clips live on lane -1 and below */
   track: number;
 }
 
-export type AspectChoice = '9:16' | '4:5' | '1:1' | '5:4' | '16:9';
+export type AspectChoice = '9:16' | '4:5' | '1:1' | '5:4' | '16:9' | '9:21' | '3:4' | '21:9' | '4:3';
 
 export interface ExportSettings {
   aspect: AspectChoice;

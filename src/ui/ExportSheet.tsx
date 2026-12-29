@@ -5,7 +5,7 @@ import { startExport, takeOutcome, type ExportOutcome } from '../exportRun.ts';
 import { RATE_STOPS, clampMbps, estimateBytes, fmtMbps, videoBitrate } from '../bitrate.ts';
 import { fmtBytes, saveBlob, shareFiles } from '../files.ts';
 import { outputSize } from '../geometry.ts';
-import { setName, setSettings, useStore } from '../store.ts';
+import { setName, setPrefs, setSettings, toast, useStore } from '../store.ts';
 import { fmtTime, planParts, totalOf } from '../timeline.ts';
 import type { ExportSettings } from '../types.ts';
 import { Check, Download, Share } from './icons.tsx';
@@ -67,6 +67,19 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
   };
 
   const close = onClose;
+  // a secret word in the file name box switches the Debug view switch on in Settings (or off again); the name itself stays as it was
+  const nameBefore = useRef(project.name);
+  const onName = (v: string) => {
+    const word = v.trim().toLowerCase();
+    if (word === '__debug__' || word === '__nodebug__') {
+      const on = word === '__debug__';
+      setName(nameBefore.current);
+      setPrefs(on ? { debugUnlocked: true } : { debugUnlocked: false, debug: false });
+      toast(on ? 'Debug view is in Settings now.' : 'Debug view is hidden again.');
+      return;
+    }
+    setName(v);
+  };
 
   const setN = (patch: Partial<ExportSettings>) => setSettings(patch);
 
@@ -76,7 +89,7 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
         <>
           <section>
             <h3>File name</h3>
-            <input class="name-field" value={project.name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} aria-label="File name" maxLength={60} autocomplete="off" />
+            <input class="name-field" value={project.name} onFocus={() => (nameBefore.current = project.name)} onInput={(e) => onName((e.currentTarget as HTMLInputElement).value)} aria-label="File name" maxLength={60} autocomplete="off" />
           </section>
           <section>
             <h3>Contents</h3>

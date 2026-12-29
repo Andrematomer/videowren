@@ -295,6 +295,24 @@ export const Maximize = ({ size }: { size?: number }) => (
     <rect x="8" y="8" width="8" height="8" rx="1" />
   </I>
 );
+/** lucide "rectangle-vertical" */
+export const RectVertical = ({ size }: { size?: number }) => (
+  <I size={size}>
+    <rect x="6" y="2" width="12" height="20" rx="2" />
+  </I>
+);
+/** lucide "rectangle-horizontal" */
+export const RectHorizontal = ({ size }: { size?: number }) => (
+  <I size={size}>
+    <rect x="2" y="6" width="20" height="12" rx="2" />
+  </I>
+);
+/** lucide "arrow-left-right" */
+export const ArrowLeftRight = ({ size }: { size?: number }) => (
+  <I size={size}>
+    <path d="M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4" />
+  </I>
+);
 export const ArrowLeft = ({ size }: { size?: number }) => (
   <I size={size}>
     <path d="M19 12H5M12 19l-7-7 7-7" />

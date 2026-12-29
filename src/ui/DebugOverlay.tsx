@@ -221,12 +221,6 @@ export function DebugOverlay() {
       g.fillRect(0, 0, boxW(), sf.t);
       g.fillStyle = 'rgba(60,140,255,0.32)';
       g.fillRect(0, boxH() - sf.b, boxW(), sf.b);
-      // say what the tints are (they are drawn by this view from the safe-area numbers, they are not part of the phone or of the app)
-      g.font = '9px ui-monospace, Menlo, Consolas, monospace';
-      g.textBaseline = 'middle';
-      g.fillStyle = 'rgba(255,255,255,0.85)';
-      if (sf.t >= 12) g.fillText(`this tint = top safe area, ${sf.t}px (notch / status bar)`, 4, sf.t / 2);
-      if (sf.b >= 12) g.fillText(`this tint = bottom safe area, ${sf.b}px (home bar)`, 4, boxH() - sf.b / 2);
       g.textBaseline = 'top';
       const app = rectOf('.app');
       const tab = rectOf('.tabbar');

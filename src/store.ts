@@ -103,6 +103,8 @@ export interface AppPrefs {
   /** an experimental texture over the timeline while it is scrolled or zoomed */
   /** draw every finger, pen and mouse pointer and log what the page receives (for screen recordings) */
   debug: boolean;
+  /** the Debug view switch is shown in Settings (unlocked by typing a secret word as the file name in the Export tab) */
+  debugUnlocked: boolean;
   /** vibrate on holds, double taps and snaps (devices that support it) */
   haptics: boolean;
   /** the playhead's time: seconds with decimals, a frame number, or seconds with the frame inside that second (like 0:03:12) */
@@ -111,14 +113,14 @@ export interface AppPrefs {
   reduceMotion: boolean;
 }
 
-export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 2, layout: 'auto', previewLong: 240, previewFps: 30, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, timeShow: 'seconds', reduceMotion: false, debug: false };
+export const DEFAULT_PREFS: AppPrefs = { imageSeconds: 2, layout: 'auto', previewLong: 240, previewFps: 30, photoLong: 360, awake: 'work', onEnd: 'pause', rowScale: 1, rowAuto: true, haptics: true, timeShow: 'seconds', reduceMotion: false, debug: false, debugUnlocked: false };
 
 function loadAppPrefs(): AppPrefs {
   try {
     const raw = localStorage.getItem('pocket-cut-nla:app-settings');
     if (raw) {
       const p = { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<AppPrefs>) };
-      p.imageSeconds = Math.min(10, Math.max(1, Math.round(p.imageSeconds) || DEFAULT_PREFS.imageSeconds));
+      p.imageSeconds = Math.min(10, Math.max(1, Math.round(p.imageSeconds * 10) / 10 || DEFAULT_PREFS.imageSeconds));
       if (![240, 360, 720].includes(p.photoLong)) p.photoLong = p.photoLong > 720 ? 720 : DEFAULT_PREFS.photoLong; // 1080 was dropped
       if (![15, 30, 60].includes(p.previewFps)) p.previewFps = 30;
       if (!['auto', 'rows', 'columns'].includes(p.layout)) p.layout = 'auto';

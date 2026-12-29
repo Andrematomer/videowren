@@ -8,8 +8,19 @@ export const SIDE_TABS = 52;
 
 const subs = new Set<(w: number, h: number) => void>();
 let size = { w: window.innerWidth, h: window.innerHeight };
+/**
+ * A phone held sideways reports the same safe area on both sides, but the notch is only on one. When the turn of the phone tells which side
+ * that is, the other side gets no reserved room (`--notch-r` is 0 there; without the information the full safe area is kept).
+ */
+function notchSide(): void {
+  const angle = screen.orientation?.angle ?? (typeof window.orientation === 'number' ? window.orientation : undefined);
+  const root = document.documentElement.style;
+  if (angle === 90) root.setProperty('--notch-r', '0px'); // turned to the left: the notch is on the left
+  else root.removeProperty('--notch-r');
+}
 /** measures the window again; iPhones report the new size late (or the old one) in the first events after a turn, so it is measured again some time later */
 function measure() {
+  notchSide();
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (w === size.w && h === size.h) return;

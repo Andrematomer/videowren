@@ -1733,7 +1733,8 @@ export function Timeline() {
       glideTime(t, null);
       return say(t > playhead ? 'Next strip' : 'Previous strip');
     }
-    glideTime(t, null);
+    // arriving on a key rings it, like letting go on it does
+    glideTime(t, null, () => i > 0 && i < kt.length - 1 && (ringedAt.current = t, setRing((r) => ({ n: (r?.n ?? 0) + 1, at: t }))));
     say(i === 0 ? 'First frame' : i === kt.length - 1 ? 'Last frame' : `Keyframe ${i} of ${kt.length - 2}`);
   };
   const playBtn = (

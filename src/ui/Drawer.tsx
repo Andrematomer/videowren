@@ -85,7 +85,7 @@ export function TabBar() {
   const picked = !handles ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
   const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !(k === 'text' && picked.length > 1) && k !== 'replace');
   const sig = picked.length === 0 ? 'project' : tabs.join() || 'none';
-  const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig, 50); // quick, like the middle bar: the old tabs are gone in 50 ms
+  const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig, 50, true); // like the middle bar: no wait, the new tabs are there at once
   const openSheet = (name: 'import' | 'help' | 'canvas' | 'settings' | 'export') => () => set({ sheet: sheet === name ? 'none' : name, drawer: null });
   // playing: nobody uses the tabs now, so the space shows how loud the sound is (and lights up red when it clips)
   if (micOn) {
@@ -381,15 +381,13 @@ export function Drawer() {
     <>
       <div class={`drawer ${leaving ? 'out' : ''}`} role="region" aria-label={`${tab} options`}>
         <div class={sw.cls}>
-        <div class="drawer-head">
-          <strong>{media.text ? `“${media.name}”` : media.name || 'Clip'}</strong>
-          {tab === 'text' && <InfoTip label="the text">Type in the box. A new line makes a new row of text. In a text box the handles on the picture change the box, the Size slider changes the letters, and words that do not fit are cut off with “…”.</InfoTip>}
-          {tab === 'audio' && <InfoTip label="the sound sliders">Hold a slider to hear the strip on its own, looped, with all of these settings. Tap a name to reset that slider.</InfoTip>}
-          {(tab === 'effects' || tab === 'look') && <InfoTip label="the sliders">Tap a name to reset that slider.</InfoTip>}
-          <button class="x-close" onClick={() => set({ drawer: null })} aria-label="Close">
-            ×
-          </button>
-        </div>
+        {(tab === 'text' || tab === 'audio' || tab === 'effects' || tab === 'look') && (
+          <div class="drawer-head tip">
+            {tab === 'text' && <InfoTip label="the text">Type in the box. A new line makes a new row of text. In a text box the handles on the picture change the box, the Size slider changes the letters, and words that do not fit are cut off with “…”.</InfoTip>}
+            {tab === 'audio' && <InfoTip label="the sound sliders">Hold a slider to hear the strip on its own, looped, with all of these settings. Tap a name to reset that slider.</InfoTip>}
+            {(tab === 'effects' || tab === 'look') && <InfoTip label="the sliders">Tap a name to reset that slider.</InfoTip>}
+          </div>
+        )}
 
         {tab === 'text' && <TextField key={clip.id} index={index} value={media.text ?? ''} />}
         {tab === 'text' && (
@@ -402,13 +400,15 @@ export function Drawer() {
                 Text box
               </button>
             </div>
-            <div class="seg icons" role="group" aria-label="Alignment">
-              {ALIGNS.map(([a, label, Icon]) => (
-                <button key={a} class={curAlign === a ? 'on' : ''} aria-pressed={curAlign === a} aria-label={label} title={label} onClick={() => setLay({ align: a === 'center' ? null : a })}>
-                  <Icon />
-                </button>
-              ))}
-            </div>
+            {boxed && (
+              <div class="seg icons" role="group" aria-label="Alignment">
+                {ALIGNS.map(([a, label, Icon]) => (
+                  <button key={a} class={curAlign === a ? 'on' : ''} aria-pressed={curAlign === a} aria-label={label} title={label} onClick={() => setLay({ align: a === 'center' ? null : a })}>
+                    <Icon />
+                  </button>
+                ))}
+              </div>
+            )}
             {boxed && layRow('Size', 'size', 120, 20, 400, 1, (v) => `${Math.round(v)}`)}
             {layRow('Line', 'line', 1, 0.5, 2.5, 0.05, (v) => `${v.toFixed(2).replace(/0$/, '')}×`)}
             {layRow('Letters', 'letter', 0, -10, 60, 1, (v) => `${Math.round(v)}`)}

@@ -1,5 +1,4 @@
-import { useState } from 'preact/hooks';
-import { DEFAULT_PREFS, discardProject, setPrefs, toast, useStore } from '../store.ts';
+import { DEFAULT_PREFS, setPrefs, toast, useStore } from '../store.ts';
 import { hapticSupported, haptic } from '../haptic.ts';
 import { Plain } from './Fold.tsx';
 import { Sheet } from './Sheet.tsx';
@@ -7,8 +6,6 @@ import { Slider } from './Slider.tsx';
 
 export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const prefs = useStore((s) => s.prefs);
-  const hasProject = useStore((s) => s.project.clips.length > 0);
-  const [confirm, setConfirm] = useState(false);
 
   return (
     <Sheet title="Settings" onClose={onClose}>
@@ -16,7 +13,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         <h3>New pictures stay for</h3>
         <div class="rate-slider">
           <div class="rate-now num">{prefs.imageSeconds} s</div>
-          <Slider label="Seconds a new picture stays" value={prefs.imageSeconds} min={1} max={10} step={1} fineStep={1} valueText={`${prefs.imageSeconds} seconds`} onChange={(v) => setPrefs({ imageSeconds: Math.min(10, Math.max(1, Math.round(v))) })} />
+          <Slider label="Seconds a new picture stays" value={prefs.imageSeconds} min={1} max={10} step={1} fineStep={0.1} valueText={`${prefs.imageSeconds} seconds`} toast={(v) => `${Math.round(v * 10) / 10} s`} onChange={(v) => setPrefs({ imageSeconds: Math.min(10, Math.max(1, Math.round(v * 10) / 10)) })} />
         </div>
       </section>
 
@@ -130,6 +127,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         </Plain>
       )}
 
+      {(prefs.debugUnlocked || prefs.debug) && (
       <Plain title="Debug view" hint="Draws every finger (blue), pen (pink) and mouse (yellow) on the screen with its trail, and lists what the app receives with the time. Turn it on before you record a screen video of a problem. It also marks the safe areas of the screen (red top, blue bottom) and the edges of the app (pink) and of the tab bar (green).">
         <div class="chips" role="group" aria-label="Debug view">
           {([[false, 'Off'], [true, 'On']] as const).map(([v, label]) => (
@@ -139,44 +137,19 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       </Plain>
+      )}
 
       <Plain title="Reset">
         <button
           class="btn"
-          disabled={JSON.stringify(prefs) === JSON.stringify(DEFAULT_PREFS)}
+          disabled={JSON.stringify(prefs) === JSON.stringify({ ...DEFAULT_PREFS, debugUnlocked: prefs.debugUnlocked })}
           onClick={() => {
-            setPrefs({ ...DEFAULT_PREFS });
+            setPrefs({ ...DEFAULT_PREFS, debugUnlocked: prefs.debugUnlocked });
             toast('Settings are back to their defaults.');
           }}
         >
           Reset settings
         </button>
-      </Plain>
-
-      <Plain title="Project">
-        {!confirm ? (
-          <button class="btn danger" disabled={!hasProject} onClick={() => setConfirm(true)}>
-            Delete project
-          </button>
-        ) : (
-          <>
-            <p class="warn">This deletes every strip and the original videos stored on this device. It cannot be undone. Are you sure?</p>
-            <div class="row">
-              <button
-                class="btn danger"
-                onClick={async () => {
-                  await discardProject();
-                  onClose();
-                }}
-              >
-                Yes, delete project
-              </button>
-              <button class="btn" onClick={() => setConfirm(false)}>
-                Keep it
-              </button>
-            </div>
-          </>
-        )}
       </Plain>
     </Sheet>
   );

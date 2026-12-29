@@ -4,7 +4,7 @@ export const IDENTITY_VIEW: View = { x: 0, y: 0, zoom: 1, rot: 0 };
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 1000;
 
-export const ASPECT_VALUE: Record<AspectChoice, number> = { '9:16': 9 / 16, '4:5': 4 / 5, '1:1': 1, '5:4': 5 / 4, '16:9': 16 / 9 };
+export const ASPECT_VALUE: Record<AspectChoice, number> = { '9:16': 9 / 16, '4:5': 4 / 5, '1:1': 1, '5:4': 5 / 4, '16:9': 16 / 9, '9:21': 9 / 21, '3:4': 3 / 4, '21:9': 21 / 9, '4:3': 4 / 3 };
 
 const RAD = Math.PI / 180;
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
