@@ -4,7 +4,7 @@ import { createPortal } from 'preact/compat';
 import { keyOf } from '../bake.ts';
 import { engine } from '../engine.ts';
 import { thumbUrl } from '../media.ts';
-import { dismiss as dismissHud, hold, release as releaseHud, say } from '../hud.ts';
+import { dismiss as dismissHud, endFine, fineValue, hold, release as releaseHud, say, startFine } from '../hud.ts';
 import { SIDE_BAR, SIDE_TABS, useSide } from '../layout.ts';
 import { cancelExport } from '../exportRun.ts';
 import { copyClips, hasCopied, pasteCopied, optimizeWithFeedback, pasteClipboard, deleteClip, deselect, duplicateClip, duplicateShift, getState, groupOf, insideClip, moveClipTo, moveMulti, redo, removeGap, removeLane, resetClips, stackClips, selectClip, keyHere, hasTransform, set, setMulti, splitAtPlayhead, toast, toggleMulti, toggleXfPicked, undo, updateClip, useStore } from '../store.ts';
@@ -238,7 +238,7 @@ export function Timeline() {
   const [move, setMove] = useState<Move | null>(null);
   const [trim, setTrim] = useState<Trim | null>(null);
   // edit mode: dragging the picked strip sideways slides the picture inside it (the strip keeps its place and length)
-  const slipRef = useRef<{ id: number; i: number; x0: number; y0: number; base: { start: number; end: number }; active: boolean; cur: { start: number; end: number } } | null>(null);
+  const slipRef = useRef<{ id: number; i: number; x0: number; y0: number; base: { start: number; end: number }; active: boolean; cur: { start: number; end: number }; lx: number; fine: boolean; ax: number } | null>(null);
   const [slip, setSlip] = useState<number | null>(null);
   const slipTimer = useRef(0);
   const [viewW, setViewW] = useState(360);
@@ -837,7 +837,7 @@ export function Timeline() {
         if (pm.onStrip && !vert && slipRef.current) return void (pm = null);
         // the timeline takes the pointer now, the strip under it will not hear another move: its pick-up timer must not fire (a scroll is not a hold)
         if (st.current && !st.current.active) (clearTimeout(st.current.timer), (st.current = null));
-        if (vert && slipRef.current && !slipRef.current.active) (clearTimeout(slipTimer.current), (slipRef.current = null));
+        if (vert && slipRef.current && !slipRef.current.active) (clearTimeout(slipTimer.current), slipRef.current.fine && endFine(), (slipRef.current = null));
         if (boxRef.current) (clearTimeout(boxRef.current.timer), (boxRef.current = null));
         swallow.current = true;
         try {
@@ -1229,17 +1229,18 @@ export function Timeline() {
       const g = getState();
       const c0 = clips[i];
       if (g.handles && g.selected === i && g.multi.length === 0 && c0 && slippable(g.project.media[c0.mediaId]) && !(e.target as Element).closest('.trim-h')) {
-        slipRef.current = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, base: { start: c0.start, end: c0.end }, active: false, cur: { start: c0.start, end: c0.end } };
-        // moving a strip only happens in select mode: holding it still (instead of sliding its picture) goes there and lifts the strip
-        const target = e.currentTarget as HTMLElement;
+        slipRef.current = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, base: { start: c0.start, end: c0.end }, active: false, cur: { start: c0.start, end: c0.end }, lx: e.clientX, fine: false, ax: e.clientX };
+        // holding the finger still on the picture starts fine control of the offset (10x slower); moving a strip needs select mode (a tap on it)
         clearTimeout(slipTimer.current);
         ringStart(HOLD_MS);
         slipTimer.current = window.setTimeout(() => {
           const sp = slipRef.current;
-          if (!sp || sp.active || sp.id !== e.pointerId) return;
-          slipRef.current = null;
-          set({ handles: false });
-          down(i, { target })(e);
+          if (!sp || sp.active || sp.fine || sp.id !== e.pointerId) return;
+          sp.fine = true;
+          sp.ax = sp.lx;
+          startFine();
+          fineValue(`Offset ${fmtTime(sp.base.start, 2)}`);
+          haptic(14);
         }, HOLD_MS);
         return;
       }
@@ -1327,9 +1328,10 @@ export function Timeline() {
   const onMove = (e: PointerEvent) => {
     const sp = slipRef.current;
     if (sp && e.pointerId === sp.id) {
-      const dx = e.clientX - sp.x0;
+      sp.lx = e.clientX;
+      const dx = sp.fine ? (e.clientX - sp.ax) * 0.1 : e.clientX - sp.x0;
       if (!sp.active) {
-        if (Math.abs(dx) <= WOBBLE) return;
+        if (sp.fine ? Math.abs(e.clientX - sp.ax) <= 2 : Math.abs(dx) <= WOBBLE) return;
         sp.active = true;
         engine.pause();
         // sliding the picture inside the strip changes both of its ends: the first and the last frame are shown side by side, like while an edge is trimmed
@@ -1350,7 +1352,8 @@ export function Timeline() {
       sp.cur = { start, end: start + len };
       setTrim({ index: sp.i, at: clip.at, start, end: start + len });
       setSlip(sp.i);
-      hold(`Offset ${fmtTime(start, 2)}`);
+      if (sp.fine) fineValue(`Offset ${fmtTime(start, 2)}`);
+      else hold(`Offset ${fmtTime(start, 2)}`);
       engine.setSplitLabels(`Start ${fmtTime(start, 2)}`, `End ${fmtTime(start + len, 2)}`);
       // both halves follow the finger (only a video has frames to show)
       if (isVid(m)) engine.slipTo(sp.i, start, Math.max(start, start + len - 0.05));
@@ -1371,6 +1374,7 @@ export function Timeline() {
     if (sp && e.pointerId === sp.id) {
       slipRef.current = null;
       clearTimeout(slipTimer.current);
+      if (sp.fine) endFine();
       if (sp.active) {
         engine.endSplit();
         swallow.current = true;
@@ -1444,6 +1448,7 @@ export function Timeline() {
     const sp = slipRef.current;
     if (sp) {
       slipRef.current = null;
+      if (sp.fine) endFine();
       if (sp.active) {
         engine.endSplit();
         setTrim(null);

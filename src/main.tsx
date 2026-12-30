@@ -1,7 +1,7 @@
 import { startPills } from './pill.ts';
 import { Component, render, type ComponentChildren } from 'preact';
 import './styles.css';
-import { toast } from './store.ts';
+import { toast, onChange, getState } from './store.ts';
 import { App } from './ui/App.tsx';
 
 // The app is not a web page: no pinch zoom. Safari ignores user-scalable=no, but honours this.
@@ -67,7 +67,24 @@ render(
   </Boundary>,
   document.getElementById('app')!,
 );
-document.getElementById('boot')?.remove();
+// The logo from index.html stays until the saved project is loaded (with many media that takes seconds; the app itself draws nothing until then).
+(window as unknown as { __pocketCutStarted?: boolean }).__pocketCutStarted = true;
+{
+  const dropBoot = () => {
+    const b = document.getElementById('boot');
+    if (!b || b.classList.contains('failed')) return;
+    // two frames: the first screen of the app is painted before the logo goes away
+    requestAnimationFrame(() => requestAnimationFrame(() => b.remove()));
+  };
+  if (getState().ready) dropBoot();
+  else {
+    const off = onChange(() => {
+      if (!getState().ready) return;
+      off();
+      dropBoot();
+    });
+  }
+}
 
 // Offline support. Only in the production build: the dev server must never be cached.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

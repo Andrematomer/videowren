@@ -1123,7 +1123,7 @@ export async function reloadMedia(): Promise<void> {
 
 export async function restore(): Promise<void> {
   // IndexedDB can hang forever in some Safari modes (for example private browsing). Don't wait for it.
-  const saved = await Promise.race([loadSaved(), new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000))]);
+  const saved = await Promise.race([loadSaved(), new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000))]);
   if (saved && saved.project.clips.length > 0) {
     const usable = new Set<string>();
     for (const [id, m] of saved.media) {

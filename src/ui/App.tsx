@@ -63,11 +63,11 @@ export function App() {
     window.addEventListener('pc-pv-width', f);
     return () => window.removeEventListener('pc-pv-width', f);
   }, []);
-  // a mouse resting on a bar button names it at once (a finger has no hover)
+  // a mouse or a pen resting on a bar button names it at once (a finger has no hover)
   useEffect(() => {
     let last: Element | null = null;
     const over = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse') return;
+      if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return; // a pen hovers over a button like a mouse does
       const b = (e.target as Element | null)?.closest?.('.tl-bar button, .focus-bar button, .tabbar button');
       if (b === last) return;
       last = b ?? null;

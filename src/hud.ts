@@ -50,7 +50,17 @@ if (typeof window !== 'undefined') {
     fingers.delete(e.pointerId);
   };
   window.addEventListener('pointerdown', track, true);
-  window.addEventListener('pointermove', (e) => (fingers.has(e.pointerId) ? track(e) : e.pointerType !== 'touch' && (last = { x: e.clientX, y: e.clientY })), true);
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      if (fingers.has(e.pointerId)) return track(e);
+      if (e.pointerType === 'touch') return;
+      // a mouse or a pen that only hovers: a name shown for a button follows it
+      last = { x: e.clientX, y: e.clientY };
+      if (el()?.classList.contains('on')) queuePlace();
+    },
+    true,
+  );
   window.addEventListener('pointerup', gone, true);
   window.addEventListener('pointercancel', gone, true);
 }

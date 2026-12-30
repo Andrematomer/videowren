@@ -107,7 +107,10 @@
           problems.push('This browser is too old for modules.');
           show();
         }
-        setTimeout(show, 6000);
+        // Only if the app script never started. A slow start (a big saved project) keeps the logo instead.
+        setTimeout(function () {
+          if (!window.__pocketCutStarted) show();
+        }, 8000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
