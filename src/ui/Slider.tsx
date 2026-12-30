@@ -1,3 +1,4 @@
+import { ringStart } from '../holdring.ts';
 import { useRef, useState } from 'preact/hooks';
 import { haptic } from '../haptic.ts';
 import { engine } from '../engine.ts';
@@ -66,6 +67,7 @@ export function Slider(p: SliderProps) {
   /** (re)starts the hold timer: when the finger stays still this long, fine control begins right there */
   const arm = (d: NonNullable<typeof drag.current>) => {
     clearTimeout(d.timer);
+    ringStart(HOLD_MS);
     d.timer = window.setTimeout(() => {
       if (drag.current !== d || d.fine) return;
       d.fine = true;

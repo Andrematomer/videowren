@@ -12,6 +12,19 @@ import type { Clip, Crop, View } from '../types.ts';
 import { Pause, Play } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
 import { motionMs } from '../motion.ts';
+import { pickTip } from '../tips.ts';
+import { ringStart } from '../holdring.ts';
+
+/** a random hint on the empty canvas: this is mounted only while the project is empty, so every time it becomes empty it picks a new one */
+function EmptyTip() {
+  const [tip] = useState(pickTip);
+  return (
+    <div class="empty-tip" role="note">
+      <b>Tip</b>
+      <span>{tip}</span>
+    </div>
+  );
+}
 
 export function Preview() {
   const project = useStore((s) => s.project);
@@ -108,7 +121,9 @@ export function Preview() {
   if (!has)
     return (
       <div class="stage" ref={wrap}>
-        <div class="frame" style={{ width: `${box.w}px`, height: `${box.h}px`, background: project.settings.background }} />
+        <div class="frame" style={{ width: `${box.w}px`, height: `${box.h}px`, background: project.settings.background }}>
+          {box.w > 0 && <EmptyTip />}
+        </div>
       </div>
     );
 
@@ -400,6 +415,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     clearTimeout(timer.current);
     if (tap.current?.moved) return; // once the finger has dragged, fine control is off for this touch
     arm.current = new Map(pts.current);
+    if (current()) ringStart(HOLD_MS);
     timer.current = window.setTimeout(() => {
       if (pts.current.size === 0 || fine.current) return;
       // fine control is for a picture that is being held: with nothing under the finger (or nothing selected) there is nothing to refine,
@@ -820,6 +836,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       if (!active) {
         const x = e.clientX;
         const y = e.clientY;
+        ringStart(MULTI_HOLD_MS);
         holdTimer.current = window.setTimeout(() => {
           if (pts.current.size !== 1 || fine.current || tap.current?.moved) return;
           clearTimeout(timer.current);
@@ -1527,6 +1544,7 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
     // hold still on a handle and it moves ten times slower, for exact work
     const arm = () => {
       clearTimeout(d.timer);
+      ringStart(HOLD_MS);
       d.timer = window.setTimeout(() => {
         if (st.current !== d || d.fine) return;
         d.fine = true;
@@ -1934,6 +1952,7 @@ function GroupBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
     st.current = d;
     const arm = () => {
       clearTimeout(d.timer);
+      ringStart(HOLD_MS);
       d.timer = window.setTimeout(() => {
         if (st.current !== d || d.fine) return;
         d.fine = true;

@@ -1,3 +1,4 @@
+import { ringStart } from '../holdring.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import { keyOf } from '../bake.ts';
@@ -919,8 +920,8 @@ export function Timeline() {
     const r = el.getBoundingClientRect();
     if (b.cx < r.left + EDGE) el.scrollLeft -= Math.ceil(((r.left + EDGE - b.cx) / EDGE) * 14);
     else if (b.cx > r.right - EDGE) el.scrollLeft += Math.ceil(((b.cx - (r.right - EDGE)) / EDGE) * 14);
-    if (b.cy < r.top + RULER + 14) el.scrollTop -= Math.ceil(Math.min(1, (r.top + RULER + 14 - b.cy) / 40) * 2.5);
-    else if (b.cy > r.bottom - 24) el.scrollTop += Math.ceil(Math.min(1, (b.cy - (r.bottom - 24)) / 40) * 2.5);
+    if (b.cy < r.top + RULER + 14) el.scrollTop -= Math.ceil(Math.min(1, (r.top + RULER + 14 - b.cy) / 40) * 5);
+    else if (b.cy > r.bottom - 24) el.scrollTop += Math.ceil(Math.min(1, (b.cy - (r.bottom - 24)) / 40) * 5);
     const p = toContent(b.cx, b.cy);
     b.x1 = p.x;
     b.y1 = p.y;
@@ -935,6 +936,7 @@ export function Timeline() {
     const p = toContent(e.clientX, e.clientY);
     const b = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x0: p.x, y0: p.y, x1: p.x, y1: p.y, timer: 0, active: false, cx: e.clientX, cy: e.clientY, raf: 0 };
     boxRef.current = b;
+    ringStart(HOLD_MS);
     b.timer = window.setTimeout(() => {
       if (boxRef.current !== b) return;
       b.active = true;
@@ -1064,10 +1066,13 @@ export function Timeline() {
     else if (s.x < r.left + EDGE) vx = -Math.ceil(((r.left + EDGE - s.x) / EDGE) * 14);
     else if (s.x > r.right - EDGE) vx = Math.ceil(((s.x - (r.right - EDGE)) / EDGE) * 14);
     if (vx) el.scrollLeft += vx;
+    // the layers scroll when the carried strip touches the edge of the lanes (not when the finger does): the strip hangs from the finger at the place it was grabbed
+    const stripTop = s.y - (s.grab ?? 0.5) * ROW;
+    const stripBottom = stripTop + ROW;
     let vy = 0;
     if (above) vy = 0;
-    else if (s.y < r.top + RULER + 14) vy = -Math.ceil(Math.min(1, (r.top + RULER + 14 - s.y) / 40) * 2.5);
-    else if (s.y > r.bottom - 24) vy = Math.ceil(Math.min(1, (s.y - (r.bottom - 24)) / 40) * 2.5);
+    else if (stripTop < r.top + RULER + 4) vy = -Math.ceil(Math.min(1, (r.top + RULER + 4 - stripTop) / 30) * 5);
+    else if (stripBottom > r.bottom - 4) vy = Math.ceil(Math.min(1, (stripBottom - (r.bottom - 4)) / 30) * 5);
     if (vy) {
       if (frozenRef.current) setVOff((v) => v - vy);
       else el.scrollTop += vy;
@@ -1228,6 +1233,7 @@ export function Timeline() {
         // moving a strip only happens in select mode: holding it still (instead of sliding its picture) goes there and lifts the strip
         const target = e.currentTarget as HTMLElement;
         clearTimeout(slipTimer.current);
+        ringStart(HOLD_MS);
         slipTimer.current = window.setTimeout(() => {
           const sp = slipRef.current;
           if (!sp || sp.active || sp.id !== e.pointerId) return;
@@ -1245,6 +1251,7 @@ export function Timeline() {
     const target = forced?.target ?? (e.currentTarget as HTMLElement);
     const s: NonNullable<typeof st.current> = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, at0: clip.at, track0: clip.track, scroll0: el.scrollLeft, scrollTop0: el.scrollTop, timer: 0, active: false, raf: 0, opt: null };
     st.current = s;
+    if (!forced) ringStart(HOLD_MS);
     s.timer = window.setTimeout(() => {
       s.active = true;
       s.scroll0 = el.scrollLeft;

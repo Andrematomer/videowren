@@ -1,7 +1,7 @@
 import { InfoTip } from './InfoTip.tsx';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ExportResult } from '../exporter.ts';
-import { startExport, takeOutcome, type ExportOutcome } from '../exportRun.ts';
+import { currentResult, startExport, takeOutcome, type ExportOutcome } from '../exportRun.ts';
 import { RATE_STOPS, clampMbps, estimateBytes, fmtMbps, videoBitrate } from '../bitrate.ts';
 import { fmtBytes, saveBlob, shareFiles } from '../files.ts';
 import { outputSize } from '../geometry.ts';
@@ -55,6 +55,8 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
   const showSlider = customRate;
   const vbps = videoBitrate(s, size.w, size.h);
   const withSound = project.clips.some((c) => c.volume > 0 && project.media[c.mediaId]?.hasAudio);
+  // nothing that ends up in the video changed since the last export: the button saves or shares those files instead of rendering again
+  const cached = useMemo(() => currentResult(), [project, phase]);
   const longest = parts.reduce((m, p) => Math.max(m, p.end - p.start), 0);
 
   const run = () => {
@@ -197,9 +199,13 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
             </p>
           </section>
 
-          <button class="cta" onClick={run} disabled={parts.length === 0 || (s.video === false && s.audio === false)}>
-            {parts.length > 1 ? `Export ${parts.length} files` : s.video === false ? 'Export audio' : 'Export video'}
-          </button>
+          {cached ? (
+            <SaveBar result={cached} />
+          ) : (
+            <button class="cta" onClick={run} disabled={parts.length === 0 || (s.video === false && s.audio === false)}>
+              {parts.length > 1 ? `Export ${parts.length} files` : s.video === false ? 'Export audio' : 'Export video'}
+            </button>
+          )}
         </>
       )}
 
@@ -213,7 +219,7 @@ export function ExportSheet({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
-      {phase.name === 'done' && <Done result={phase.result} note={note} setNote={setNote} onBack={() => setPhase({ name: 'setup' })} />}
+      {phase.name === 'done' && <Done result={phase.result} onBack={() => setPhase({ name: 'setup' })} />}
     </Sheet>
   );
 }
@@ -238,12 +244,44 @@ function PartsBar({ parts, total }: { parts: ReturnType<typeof planParts>; total
   );
 }
 
-function Done({ result, note, setNote, onBack }: { result: ExportResult; note: string; setNote: (s: string) => void; onBack: () => void }) {
+function Done({ result, onBack }: { result: ExportResult; onBack: () => void }) {
   const { parts, warnings } = result;
   const [saved, setSaved] = useState<Set<string>>(new Set());
+  return (
+    <>
+      <ul class="results">
+        {parts.map((p) => (
+          <li key={p.name} class={saved.has(p.name) ? 'saved' : ''}>
+            <div>
+              <b>{p.name}</b>
+              <span class="num">
+                {fmtTime(p.seconds, 1)} · {fmtBytes(p.blob.size)}
+              </span>
+            </div>
+            {saved.has(p.name) && <Check />}
+          </li>
+        ))}
+      </ul>
+      {warnings.map((w) => (
+        <p class="warn" key={w}>
+          {w}
+        </p>
+      ))}
+      <SaveBar result={result} onSaved={(name) => setSaved((o) => new Set(o).add(name))} />
+      <button class="btn" onClick={onBack}>
+        Back to settings
+      </button>
+    </>
+  );
+}
+
+/** the button that hands the finished files over: the share sheet on a phone, a download on a computer */
+function SaveBar({ result, onSaved }: { result: ExportResult; onSaved?: (name: string) => void }) {
+  const { parts } = result;
+  const [saved, setSaved] = useState(0);
   const [shared, setShared] = useState(0);
+  const [note, setNote] = useState('');
   const sharing = useRef(false);
-  const mark = (name: string) => setSaved((o) => new Set(o).add(name));
 
   // Phones: one button that opens the share sheet (Save Video, Save to Files, Drive...). It is the only way a web
   // app can reach the gallery, and it avoids the browser's own download viewer, which traps iPhone home-screen apps.
@@ -256,7 +294,8 @@ function Done({ result, note, setNote, onBack }: { result: ExportResult; note: s
     parts.forEach((p, i) =>
       setTimeout(() => {
         saveBlob(p.name, p.blob);
-        mark(p.name);
+        onSaved?.(p.name);
+        setSaved((n) => n + 1);
       }, i * 500),
     );
   };
@@ -279,24 +318,6 @@ function Done({ result, note, setNote, onBack }: { result: ExportResult; note: s
   const n = parts.length;
   return (
     <>
-      <ul class="results">
-        {parts.map((p) => (
-          <li key={p.name} class={saved.has(p.name) ? 'saved' : ''}>
-            <div>
-              <b>{p.name}</b>
-              <span class="num">
-                {fmtTime(p.seconds, 1)} · {fmtBytes(p.blob.size)}
-              </span>
-            </div>
-            {saved.has(p.name) && <Check />}
-          </li>
-        ))}
-      </ul>
-      {warnings.map((w) => (
-        <p class="warn" key={w}>
-          {w}
-        </p>
-      ))}
       {note && <p class="hint">{note}</p>}
       {viaSheet && (
         <div class="tip-line">
@@ -315,8 +336,8 @@ function Done({ result, note, setNote, onBack }: { result: ExportResult; note: s
         </button>
       ) : (
         <>
-          <button class={`cta ${saved.size > 0 ? 'again' : ''}`} onClick={download}>
-            {saved.size > 0 ? <Check /> : <Download />} {saved.size > 0 ? 'Saved. Download again' : n > 1 ? `Download all ${n}` : 'Download'}
+          <button class={`cta ${saved > 0 ? 'again' : ''}`} onClick={download}>
+            {saved > 0 ? <Check /> : <Download />} {saved > 0 ? 'Saved. Download again' : n > 1 ? `Download all ${n}` : 'Download'}
           </button>
           {canShare && (
             <button class="btn" onClick={shareAll}>
@@ -325,9 +346,6 @@ function Done({ result, note, setNote, onBack }: { result: ExportResult; note: s
           )}
         </>
       )}
-      <button class="btn" onClick={onBack}>
-        Back to settings
-      </button>
     </>
   );
 }

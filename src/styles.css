@@ -4784,3 +4784,71 @@ button.tl-time.tap {
   min-width: 0;
   padding: 0;
 }
+
+/* a hint on the empty canvas */
+.empty-tip {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12%;
+  text-align: center;
+  pointer-events: none;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 13px;
+  line-height: 1.4;
+  text-wrap: balance;
+  overflow: hidden;
+}
+.empty-tip b {
+  color: var(--accent, #f2c94c);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* the ring that fills while a finger is held still (see holdring.ts) */
+.hold-ring {
+  position: fixed;
+  z-index: 400;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  pointer-events: none;
+  opacity: 0;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5));
+}
+.hold-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hold-ring circle {
+  fill: rgba(20, 23, 28, 0.55);
+  stroke-width: 4;
+}
+.hold-ring .trk {
+  stroke: rgba(255, 255, 255, 0.22);
+}
+.hold-ring .arc {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+.hold-ring.pop {
+  opacity: 1;
+  animation: ring-pop 0.26s ease-out forwards;
+}
+@keyframes ring-pop {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}

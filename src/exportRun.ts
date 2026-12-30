@@ -23,6 +23,11 @@ const signature = (): string => {
   return JSON.stringify(p);
 };
 
+/** the files of the last finished export while nothing that ends up in the video has changed since, otherwise null */
+export function currentResult(): ExportResult | null {
+  return last && last.sig === signature() ? last.result : null;
+}
+
 /** the result of the last run, handed over once */
 export function takeOutcome(): ExportOutcome | null {
   const o = outcome;
