@@ -567,15 +567,17 @@ export function Timeline() {
   }, [playhead, pps, viewW, total]);
 
   /** moves the yellow line (and optionally the zoom) to a time with a short glide */
-  const glideTime = (t1: number, p1: number | null, done?: () => void) => {
+  const glideTime = (t1: number, p1: number | null, done?: () => void, half?: () => void) => {
     const p0 = live.current.pps;
     const t0 = getState().playhead;
     const T = 300;
     const start = performance.now();
+    let halfDone = false;
     cancelAnimationFrame(glide.current);
     engine.holding = true;
     const tick = () => {
       const k = Math.min(1, (performance.now() - start) / T);
+      if (!halfDone && k >= 0.5) (halfDone = true), half?.(); // something that should start while the line is still arriving
       const e = 1 - Math.pow(1 - k, 3);
       lastUser.current = 0;
       if (p1 !== null) setPps(p0 * Math.pow(p1 / p0, e)); // zoom in steps that feel even
@@ -646,12 +648,15 @@ export function Timeline() {
     setRing((r) => ({ n: (r?.n ?? 0) + 1, at }));
   };
   const touching = useRef(false);
+  /** the finger has lifted off a flick and the content is still gliding by itself: the line is not pulled to edges and keys then (it would stop on one of them instead of on the first or last frame) */
+  const gliding = useRef(false);
   /** after the hand has let go for a moment, the content slides to where the line is (never while a finger is still down) */
   const armSettle = () => {
     clearTimeout(settle.current);
     if (touching.current) return;
     settle.current = window.setTimeout(() => {
       lastUser.current = 0;
+      gliding.current = false;
       const e2 = scroller.current;
       ringIfSnapped();
       if (e2 && !pinching.current && !touching.current && getState().carrying !== 'tray') {
@@ -674,7 +679,9 @@ export function Timeline() {
     const px = live.current.pps;
     const held = snapRef.current;
     const g0 = getState();
-    if (held != null && Math.abs(held - t) * px < 12) at = held;
+    if (gliding.current) {
+      if (snapRef.current !== null) (snapRef.current = null), setSnapAt(null);
+    } else if (held != null && Math.abs(held - t) * px < 12) at = held;
     else {
       let best = 7 / px;
       let hit: number | null = null;
@@ -732,6 +739,7 @@ export function Timeline() {
     const dist = (e: TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY);
     const start = (e: TouchEvent) => {
       touching.current = true;
+      gliding.current = false;
       (ringedAt.current = null), setRing(null);
       engine.holding = true; // no full-size frame while a finger holds the position
       cancelAnimationFrame(glide.current);
@@ -780,6 +788,7 @@ export function Timeline() {
     const end = (e: TouchEvent) => {
       if (e.touches.length === 0) {
         touching.current = false;
+        gliding.current = true;
         ringIfSnapped();
         armSettle();
         engine.letGo();
@@ -813,6 +822,7 @@ export function Timeline() {
       const onStrip = !!(e.target as Element).closest('.strip-clip');
       if ((e.pointerType !== 'mouse' && e.pointerType !== 'pen') || e.button !== 0 || (e.target as Element).closest('.trim-h, .tl-ruler') || (!onStrip && (e.target as Element).closest('button'))) return;
       touching.current = true;
+      gliding.current = false;
       (ringedAt.current = null), setRing(null);
       engine.holding = true;
       clearTimeout(settle.current);
@@ -1746,7 +1756,8 @@ export function Timeline() {
       return say(t > playhead ? 'Next strip' : 'Previous strip');
     }
     // arriving on a key rings it, like letting go on it does
-    glideTime(t, null, () => i > 0 && i < kt.length - 1 && (ringedAt.current = t, setRing((r) => ({ n: (r?.n ?? 0) + 1, at: t }))));
+    // (it starts halfway through the glide, when the line is nearly there: waiting for the very end felt late)
+    glideTime(t, null, undefined, () => i > 0 && i < kt.length - 1 && (ringedAt.current = t, setRing((r) => ({ n: (r?.n ?? 0) + 1, at: t }))));
     say(i === 0 ? 'First frame' : i === kt.length - 1 ? 'Last frame' : `Keyframe ${i} of ${kt.length - 2}`);
   };
   const playBtn = (

@@ -11,6 +11,7 @@ import { engine } from '../engine.ts';
 import { KEY_LABEL, hasKeyAt, sameKey, srcTime } from '../keys.ts';
 import type { KeyName } from '../types.ts';
 import { LevelBar } from './LevelBar.tsx';
+import { useSide } from '../layout.ts';
 import { ToolsPanel } from './ToolsPanel.tsx';
 import { micLevel } from '../recorder.ts';
 import { ReplacePanel } from './ImportSheet.tsx';
@@ -84,7 +85,9 @@ export function TabBar() {
   // the clip's own tabs belong to edit mode; in select mode the tools of the project are offered
   const picked = !handles ? [] : multi.length > 0 ? clips.filter((c) => multi.includes(c.id)) : clip ? [clip] : [];
   const tabs = picked.length === 0 ? [] : TABS.map((t) => t.key).filter((k) => picked.every((c) => tabsFor(mediaOf[c.mediaId]).includes(k)) && !(k === 'text' && picked.length > 1) && k !== 'replace');
-  const sig = picked.length === 0 ? 'project' : tabs.join() || 'none';
+  const side = useSide();
+  // going to and from the sound meter swaps the content like going from one set of tabs to another
+  const sig = micOn ? 'mic' : playing ? 'level' : picked.length === 0 ? 'project' : tabs.join() || 'none';
   const { shown, cls } = useSwap({ project: picked.length === 0, tabs }, sig, 50, true); // like the middle bar: no wait, the new tabs are there at once
   const openSheet = (name: 'import' | 'help' | 'canvas' | 'settings' | 'export') => () => set({ sheet: sheet === name ? 'none' : name, drawer: null });
   // playing: nobody uses the tabs now, so the space shows how loud the sound is (and lights up red when it clips)
@@ -92,7 +95,7 @@ export function TabBar() {
     return (
       <nav class={`tabbar meter ${cls}`} aria-label="Microphone level">
         <MicIcon size={20} />
-        <LevelBar read={micLevel} label="Microphone level" />
+        <LevelBar read={micLevel} label="Microphone level" vertical={side} />
       </nav>
     );
   }
@@ -100,7 +103,7 @@ export function TabBar() {
     return (
       <nav class={`tabbar meter ${cls}`} aria-label="Sound level">
         <SpeakerIcon size={20} />
-        <LevelBar read={() => engine.level()} label="Sound level" />
+        <LevelBar read={() => engine.level()} label="Sound level" vertical={side} />
       </nav>
     );
   }
@@ -239,7 +242,7 @@ export function Drawer() {
     return () => clearTimeout(id);
   }, [tool]);
   const shown = tool ?? last;
-  const sw = useSwap(shown, shown ?? '');
+  const sw = useSwap(shown, shown ?? '', 60, true); // switching tabs: the new panel is there in the same frame (a very short settle, nothing waits)
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && close();
@@ -341,7 +344,7 @@ export function Drawer() {
               const my = ++owSeq.current;
               setOw(w);
               void Promise.all(
-                (targets().length > 1 ? targets() : [index]).map((i) => editText(i, { width: w })),
+                (targets().length > 1 ? targets() : [index]).map((i) => editText(i, { width: w }, true)),
               ).then(() => owSeq.current === my && setOw(null));
             }} />, undefined, outlineWidth !== 14);
 
@@ -353,7 +356,7 @@ export function Drawer() {
   const slideLay = (k: 'size' | 'line' | 'letter', dflt: number, v: number) => {
     const my = ++lvSeq.current;
     setLv((o) => ({ ...o, [k]: v }));
-    void editText(index, { layout: { [k]: v === dflt ? null : v } }).then(() => lvSeq.current === my && setLv({}));
+    void editText(index, { layout: { [k]: v === dflt ? null : v } }, true).then(() => lvSeq.current === my && setLv({}));
   };
   /** a text box starts as big as the words are now; words wider than the canvas get a smaller font so they wrap into a box that fits */
   const toBox = () => {

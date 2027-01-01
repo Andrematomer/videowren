@@ -655,12 +655,13 @@ function saveTextStyle(t: TextStyle): void {
 /** keeps text and color changes in order, since rendering takes a moment */
 let chain: Promise<void> = Promise.resolve();
 
-async function textMedia(text: string, st: TextStyle, layout?: TextLayout): Promise<MediaInfo> {
-  const r = await renderText(text, st.color, st.font, st.outline, st.width, layout);
+async function textMedia(text: string, st: TextStyle, layout?: TextLayout, draft = false): Promise<MediaInfo> {
+  const r = await renderText(text, st.color, st.font, st.outline, st.width, layout, draft);
   const id = newId();
   registerMedia(id, r.blob, null, { name: text.slice(0, 24), bitmap: r.bitmap });
   const name = text.split('\n')[0]!.slice(0, 24) || 'Text';
-  void saveMedia(id, { blob: r.blob, name, thumb: null });
+  // a draft is not saved: the sharp picture that replaces it a moment later is
+  if (!draft) void saveMedia(id, { blob: r.blob, name, thumb: null });
   return { id, name, duration: IMAGE_MAX_SECONDS, width: r.width, height: r.height, hasAudio: false, kind: 'image', text, textColor: st.color, textFont: st.font, textOutline: st.outline, textWidth: st.width, textScale: r.scale, textBox: r.box, ...(layout && Object.keys(layout).length ? { textLayout: layout } : {}) };
 }
 
@@ -753,26 +754,42 @@ const withLayout = (base: TextLayout | undefined, patch: TextLayoutPatch | undef
   }
   return Object.keys(out).length ? (out as TextLayout) : undefined;
 };
-export function editText(index: number, patchIn: TextPatch): Promise<void> {
+/** whether the waiting redraw of a text may be a quick draft (every change that is waiting for it is one) */
+const pendingDraft = new Map<string, boolean>();
+/** after the last draft of a drag the sharp picture is drawn */
+const settleTimers = new Map<string, number>();
+/**
+ * `draft`: a change that comes in a stream (a slider or a handle being dragged). It is drawn small and without packing it as a file, which is
+ * several times faster; the sharp picture follows a moment after the last change.
+ */
+export function editText(index: number, patchIn: TextPatch, draft = false): Promise<void> {
   const target = state.project.clips[index];
   if (!target) return chain;
+  return queueText(target.id, patchIn, draft);
+}
+function queueText(id: string, patchIn: TextPatch, draft: boolean): Promise<void> {
+  clearTimeout(settleTimers.get(id));
+  settleTimers.delete(id);
   // while a redraw is queued or running, newer changes are merged into one waiting job: dragging a slider
   // quickly draws the picture for the last position, not once for every position on the way
-  const waiting = pendingText.has(target.id);
-  const before = pendingText.get(target.id);
-  pendingText.set(target.id, { ...before, ...patchIn, ...(before?.layout || patchIn.layout ? { layout: { ...before?.layout, ...patchIn.layout } } : {}) });
+  const waiting = pendingText.has(id);
+  const before = pendingText.get(id);
+  pendingDraft.set(id, (waiting ? pendingDraft.get(id) ?? false : true) && draft);
+  pendingText.set(id, { ...before, ...patchIn, ...(before?.layout || patchIn.layout ? { layout: { ...before?.layout, ...patchIn.layout } } : {}) });
   if (waiting) return chain;
   chain = chain.then(async () => {
-    const patch = pendingText.get(target.id) ?? patchIn;
-    pendingText.delete(target.id);
-    const c = state.project.clips.find((x) => x.id === target.id);
+    const patch = pendingText.get(id) ?? patchIn;
+    const asDraft = pendingDraft.get(id) ?? false;
+    pendingText.delete(id);
+    pendingDraft.delete(id);
+    const c = state.project.clips.find((x) => x.id === id);
     const m = c && state.project.media[c.mediaId];
     if (!c || !m || m.text === undefined) return;
     const st: TextStyle = { color: m.textColor ?? '#ffffff', font: m.textFont ?? 'sans', outline: m.textOutline ?? autoOutline(m.textColor ?? '#ffffff'), width: m.textWidth ?? 14, ...(({ color, font, outline, width }) => ({ ...(color !== undefined && { color }), ...(font !== undefined && { font }), ...(outline !== undefined && { outline }), ...(width !== undefined && { width }) }))(patch) };
     // a new text color on a text that still had the automatic outline keeps it automatic
     if (patch.color && patch.outline === undefined && (m.textOutline ?? autoOutline(m.textColor ?? '#ffffff')) === autoOutline(m.textColor ?? '#ffffff')) st.outline = autoOutline(patch.color);
     const layout = withLayout(m.textLayout, patch.layout);
-    const info = await textMedia(patch.text ?? m.text, st, layout);
+    const info = await textMedia(patch.text ?? m.text, st, layout, asDraft);
     const now = state.project.clips.findIndex((x) => x.id === c.id);
     const cur = state.project.clips[now];
     if (!cur) return;
@@ -780,6 +797,7 @@ export function editText(index: number, patchIn: TextPatch): Promise<void> {
     const keep = (baseScale(m.width, m.height, out.w, out.h) * (m.textScale ?? 1)) / (baseScale(info.width, info.height, out.w, out.h) * (info.textScale ?? 1));
     saveTextStyle(st);
     edit((p) => ({ ...p, media: { ...p.media, [info.id]: info }, clips: p.clips.map((x, i) => (i === now ? { ...x, mediaId: info.id, crop: undefined, view: { ...x.view, ...(patch.at ?? {}), zoom: x.view.zoom * keep } } : x)) }), { key: `text:${c.id}` });
+    if (asDraft) settleTimers.set(id, window.setTimeout(() => void queueText(id, {}, false), 280));
   });
   return chain;
 }

@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'preact/hooks';
 
 /**
- * A horizontal loudness bar: green to red, a thin peak marker that falls back slowly, and a light at the right end that turns red
+ * A loudness bar (horizontal, or standing up when `vertical`): green to red, a thin peak marker that falls back slowly, and a light at the right end that turns red
  * for a moment whenever the sound reaches the top (clipping: the loudest the device can play, anything above is cut off).
  */
-export function LevelBar({ read, label, class: cls = '' }: { read: () => { peak: number; rms: number }; label: string; class?: string }) {
+export function LevelBar({ read, label, class: cls = '', vertical = false }: { read: () => { peak: number; rms: number }; label: string; class?: string; vertical?: boolean }) {
   const fill = useRef<HTMLSpanElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
   const clip = useRef<HTMLSpanElement>(null);
@@ -20,16 +20,19 @@ export function LevelBar({ read, label, class: cls = '' }: { read: () => { peak:
       const pk = toPos(peak);
       hold = Math.max(pk, hold - 0.012);
       if (peak >= 0.99) clipUntil = now + 1200;
-      if (fill.current) fill.current.style.transform = `scaleX(${p})`;
-      if (mark.current) mark.current.style.left = `${hold * 100}%`;
+      if (fill.current) fill.current.style.transform = vertical ? `scaleY(${p})` : `scaleX(${p})`;
+      if (mark.current) {
+        if (vertical) mark.current.style.bottom = `${hold * 100}%`;
+        else mark.current.style.left = `${hold * 100}%`;
+      }
       if (clip.current) clip.current.classList.toggle('on', now < clipUntil);
       raf = requestAnimationFrame(tick);
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [read]);
+  }, [read, vertical]);
   return (
-    <div class={`level-bar ${cls}`} role="img" aria-label={label}>
+    <div class={`level-bar ${vertical ? 'v' : ''} ${cls}`} role="img" aria-label={label}>
       <div class="level-track">
         <span class="level-fill" ref={fill} />
         <span class="level-mark" ref={mark} />

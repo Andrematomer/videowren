@@ -32,6 +32,8 @@ export async function renderText(
   outline = autoOutline(color),
   outlineWidth = 14,
   layout: TextLayout = {},
+  /** a quick, small picture for a change that is still going on: not packed as a file (its `blob` is empty) */
+  draft = false,
 ): Promise<{ blob: Blob; bitmap: ImageBitmap; width: number; height: number; scale: number; box: { l: number; t: number; r: number; b: number } }> {
   const paras = text.split('\n').map((l) => l.trimEnd());
   while (paras.length > 1 && paras[paras.length - 1] === '') paras.pop();
@@ -121,7 +123,7 @@ export async function renderText(
 
   const uw = Math.ceil(innerW + pad * 2);
   const uh = Math.ceil(innerH + pad * 2);
-  const scale = Math.max(0.5, Math.min(3, TEXT_MAX_SIDE / Math.max(uw, uh)));
+  const scale = Math.max(0.5, Math.min(draft ? 1 : 3, TEXT_MAX_SIDE / Math.max(uw, uh)));
   const width = Math.max(2, Math.round(uw * scale));
   const height = Math.max(2, Math.round(uh * scale));
   const c = document.createElement('canvas');
@@ -185,8 +187,8 @@ export async function renderText(
     iy0 = Math.min(iy0, y - m.actualBoundingBoxAscent - half);
     iy1 = Math.max(iy1, y + m.actualBoundingBoxDescent + half);
   });
-  const blob = await new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('no picture'))), 'image/png'));
-  const bitmap = await createImageBitmap(blob);
+  const blob = draft ? new Blob([], { type: 'image/png' }) : await new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('no picture'))), 'image/png'));
+  const bitmap = await createImageBitmap(draft ? c : blob);
   let box: { l: number; t: number; r: number; b: number };
   if (fixed) {
     // a text box: the transform box is the box itself

@@ -1740,7 +1740,7 @@ function TransformBox({ boxW: W, boxH: H }: { boxW: number; boxH: number }) {
     const cx = W / 2 + d.view0.x * W + mx * co - my * si;
     const cy = H / 2 + d.view0.y * H + mx * si + my * co;
     hold(`Box ${w} × ${h}`);
-    void editText(selected, { layout: { box: { w, h } }, at: { x: (cx - W / 2) / W, y: (cy - H / 2) / H } });
+    void editText(selected, { layout: { box: { w, h } }, at: { x: (cx - W / 2) / W, y: (cy - H / 2) / H } }, true);
   };
 
   // pointer events come faster than the screen draws (a mouse or pen can send several hundred a second): the picture is redrawn

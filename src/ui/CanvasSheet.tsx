@@ -4,7 +4,7 @@ import { discardProject, optimizeWithFeedback, setSettings, toast, useStore } fr
 import type { AspectChoice } from '../types.ts';
 import { ColorRow } from './Drawer.tsx';
 import { Plain } from './Fold.tsx';
-import { ArrowLeftRight, RectHorizontal, RectVertical } from './icons.tsx';
+import { RectHorizontal, RectVertical } from './icons.tsx';
 import { Sheet } from './Sheet.tsx';
 
 export const ASPECT_LABEL: Record<AspectChoice, string> = { '9:16': '9:16', '4:5': '4:5', '1:1': '1:1', '5:4': '5:4', '16:9': '16:9', '9:21': '9:21', '3:4': '3:4', '21:9': '21:9', '4:3': '4:3' };
@@ -81,9 +81,7 @@ export function CanvasSheet({ onClose }: { onClose: () => void }) {
         <Plain title="Exact size" hint={`Now ${size.w}×${size.h}. Sides go from ${MIN_SIDE} to ${MAX_SIDE} pixels. Both are made even (123 becomes 124): video colour is stored for every 2×2 pixels, so an odd side cannot be encoded. A big canvas may not encode on every device.`}>
           <div class="size-row">
             <input class="size-in num" inputMode="numeric" aria-label="Width in pixels" value={w} onInput={(e) => setW((e.currentTarget as HTMLInputElement).value.replace(/\D/g, ''))} onBlur={() => apply(Number(w), Number(h))} onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} />
-            <button class="chip icon-chip" aria-label="Swap width and height" title="Swap width and height" onClick={() => apply(Number(h), Number(w))}>
-              <ArrowLeftRight size={18} />
-            </button>
+            <span class="size-x" aria-hidden="true">×</span>
             <input class="size-in num" inputMode="numeric" aria-label="Height in pixels" value={h} onInput={(e) => setH((e.currentTarget as HTMLInputElement).value.replace(/\D/g, ''))} onBlur={() => apply(Number(w), Number(h))} onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} />
           </div>
         </Plain>
@@ -104,21 +102,15 @@ export function CanvasSheet({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <Plain title="Timeline" hint="Simplify moves strips to the lowest free lane they fit in.">
-        <div class="chips">
+        <div class="side-by-side">
           <button class="chip" onClick={() => optimizeWithFeedback()}>
             Simplify timeline
           </button>
-        </div>
-      </Plain>
-      <Plain title="Background color">
-        <ColorRow label="Background color" value={background} onPick={(c) => setSettings({ background: c })} />
-      </Plain>
-      <Plain title="Delete">
-        {!confirm ? (
-          <button class="btn danger" disabled={!hasProject} onClick={() => setConfirm(true)}>
+          <button class="btn danger" disabled={!hasProject || confirm} onClick={() => setConfirm(true)}>
             Delete project
           </button>
-        ) : (
+        </div>
+        {confirm && (
           <>
             <p class="warn">This deletes every strip and the original videos stored on this device. It cannot be undone. Are you sure?</p>
             <div class="row">
@@ -137,6 +129,9 @@ export function CanvasSheet({ onClose }: { onClose: () => void }) {
             </div>
           </>
         )}
+      </Plain>
+      <Plain title="Background color">
+        <ColorRow label="Background color" value={background} onPick={(c) => setSettings({ background: c })} />
       </Plain>
     </Sheet>
   );

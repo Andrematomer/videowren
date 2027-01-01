@@ -8,15 +8,32 @@ export const SIDE_TABS = 52;
 
 const subs = new Set<(w: number, h: number) => void>();
 let size = { w: window.innerWidth, h: window.innerHeight };
+let insetProbe: HTMLElement | null = null;
+/** the safe area the phone reports on the left and right, in pixels */
+function sideInsets(): { l: number; r: number } {
+  if (!insetProbe) {
+    insetProbe = document.createElement('div');
+    insetProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)';
+    document.body?.appendChild(insetProbe);
+  }
+  const cs = getComputedStyle(insetProbe);
+  return { l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0 };
+}
 /**
- * A phone held sideways reports the same safe area on both sides, but the notch is only on one. When the turn of the phone tells which side
- * that is, the other side gets no reserved room (`--notch-r` is 0 there; without the information the full safe area is kept).
+ * An iPhone held sideways reports the same safe area on both sides, but the notch is only on one. When the turn of the phone tells which side
+ * that is, the other side gets no reserved room (`--notch-l` / `--notch-r` is 0 there). A phone that reports different values for the two sides
+ * (most Android phones) is believed as it is; without the information the full safe area is kept.
  */
 function notchSide(): void {
-  const angle = screen.orientation?.angle ?? (typeof window.orientation === 'number' ? window.orientation : undefined);
   const root = document.documentElement.style;
+  const angle = screen.orientation?.angle ?? (typeof window.orientation === 'number' ? window.orientation : undefined);
+  const { l, r } = sideInsets();
+  const symmetric = l > 0 && Math.abs(l - r) < 2;
+  root.removeProperty('--notch-l');
+  root.removeProperty('--notch-r');
+  if (!symmetric) return;
   if (angle === 90) root.setProperty('--notch-r', '0px'); // turned to the left: the notch is on the left
-  else root.removeProperty('--notch-r');
+  else if (angle === 270 || angle === -90) root.setProperty('--notch-l', '0px'); // turned to the right: the notch is on the right
 }
 /** measures the window again; iPhones report the new size late (or the old one) in the first events after a turn, so it is measured again some time later */
 function measure() {

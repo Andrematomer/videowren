@@ -20,6 +20,8 @@ let oy = 0;
 let live = false;
 
 const fingers = new Map<number, { x: number; y: number }>();
+/** where each finger was when the hold began: a finger that leaves its place ends the hold */
+let origins = new Map<number, { x: number; y: number }>();
 let last = { x: 0, y: 0 };
 
 function ensure(): void {
@@ -56,12 +58,19 @@ function tick(now: number): void {
 
 /** a hold that takes `ms` has just begun at the finger (the last place a pointer touched down or moved to) */
 export function ringStart(ms: number): void {
-  if (typeof document === 'undefined' || fingers.size > 1 || ms < 120) return;
+  // one finger, or two held still together (fine control of a picture in the preview)
+  if (typeof document === 'undefined' || fingers.size > 2 || ms < 120) return;
   ensure();
   cancelAnimationFrame(raf);
   live = true;
-  ox = last.x;
-  oy = last.y;
+  origins = new Map(fingers);
+  if (fingers.size > 0) {
+    ox = [...fingers.values()].reduce((n, f) => n + f.x, 0) / fingers.size;
+    oy = [...fingers.values()].reduce((n, f) => n + f.y, 0) / fingers.size;
+  } else {
+    ox = last.x;
+    oy = last.y;
+  }
   dur = ms;
   delay = Math.min(180, ms * 0.35);
   t0 = performance.now();
@@ -97,7 +106,8 @@ if (typeof window !== 'undefined') {
     (e) => {
       if (!fingers.has(e.pointerId)) return;
       last = { x: e.clientX, y: e.clientY };
-      if (live && Math.hypot(e.clientX - ox, e.clientY - oy) > SLOP) ringStop();
+      const o = origins.get(e.pointerId) ?? { x: ox, y: oy };
+      if (live && Math.hypot(e.clientX - o.x, e.clientY - o.y) > SLOP) ringStop();
     },
     true,
   );
