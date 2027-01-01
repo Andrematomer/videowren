@@ -1,8 +1,8 @@
 import type { Clip } from './types.ts';
 
 export const MIN_CLIP = 0.1;
-export const MIN_SPEED = 0.25;
-export const MAX_SPEED = 4;
+export const MIN_SPEED = 0.1;
+export const MAX_SPEED = 10;
 
 /** How long a clip plays on the timeline (trim length divided by speed). */
 export function clipDuration(c: Clip): number {
