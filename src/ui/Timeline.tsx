@@ -19,6 +19,7 @@ import { Pie } from './Pie.tsx';
 import { ArrowLeft, ArrowRight, DiamondIcon, ReplaceIcon, Maximize, Copy, GapH, Pause, PasteIcon, Play, Redo, RotateL, Simplify, Trash, Undo, VolumeOff, VolumeOn, Close, ZoomIn, ZoomOut } from './icons.tsx';
 import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
 import { outputSize } from '../geometry.ts';
+import { isFirst } from '../pointer.ts';
 
 const HOLD_MS = 350; // hold a strip this long (without moving) to pick it up
 const WOBBLE = 10;
@@ -941,7 +942,7 @@ export function Timeline() {
   const boxDown = (e: PointerEvent) => {
     const el = scroller.current;
     if (live.current.clips.length === 0) return; // nothing to pick in an empty project (the preview does the same)
-    if (!el || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!el || !isFirst(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if ((e.target as Element).closest('.strip-clip, .trim-h, .gap-trash, .tl-ruler')) return;
     const p = toContent(e.clientX, e.clientY);
     const b = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x0: p.x, y0: p.y, x1: p.x, y1: p.y, timer: 0, active: false, cx: e.clientX, cy: e.clientY, raf: 0 };
@@ -1587,7 +1588,7 @@ export function Timeline() {
     set({ focus: true, drawer: null, sheet: 'none' });
   };
   const barDown = (e: PointerEvent) => {
-    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!isFirst(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
     // a new press means the one before it is over (its release can get lost: the window was moved, the mouse was let go outside the page): never stay stuck on it
     const stale = barDrag.current;
     if (stale) {

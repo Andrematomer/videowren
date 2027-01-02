@@ -4,6 +4,7 @@
  * never show it), sweeps once around, and pops when the hold takes effect. It goes away by itself when the finger lifts, moves off its
  * place or is joined by another finger, so the places that start a hold only say how long it takes: `ringStart(ms)`.
  */
+import { isFirst } from './pointer.ts';
 const SLOP = 12; // px: a finger that moves further than this is not holding
 const OFFSET = 58; // px: the ring sits above the finger, where it can be seen (the capsule with the message rides there too)
 const R = 17;
@@ -94,10 +95,10 @@ if (typeof window !== 'undefined') {
   window.addEventListener(
     'pointerdown',
     (e) => {
-      if (e.isPrimary) fingers.clear(); // a new first finger: any finger whose lift was never reported is forgotten
+      if (isFirst(e)) fingers.clear(); // a new first finger: any finger whose lift was never reported is forgotten
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       last = { x: e.clientX, y: e.clientY };
-      if (!e.isPrimary) ringStop();
+      if (!isFirst(e)) ringStop();
     },
     true,
   );

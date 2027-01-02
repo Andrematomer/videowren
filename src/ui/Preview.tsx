@@ -14,6 +14,7 @@ import { haptic, hapticDouble, snapTicker } from '../haptic.ts';
 import { motionMs } from '../motion.ts';
 import { pickTip } from '../tips.ts';
 import { ringStart } from '../holdring.ts';
+import { isFirst } from '../pointer.ts';
 
 /** a random hint on the empty canvas: this is mounted only while the project is empty, so every time it becomes empty it picks a new one */
 function EmptyTip() {
@@ -765,7 +766,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     e.preventDefault();
     // a third finger does nothing: two fingers pinch and twist, more are ignored (they are not tracked, so they cannot disturb the gesture)
     if (pts.current.size >= 2 && !pts.current.has(e.pointerId)) return;
-    if (!e.isPrimary && switchBack.current !== null) {
+    if (!isFirst(e) && switchBack.current !== null) {
       // two fingers: a pinch or twist belongs to the picked picture, wherever the fingers are (the first finger may have landed on another one)
       if (!tap.current?.moved && getState().selected !== switchBack.current && getState().project.clips[switchBack.current]) {
         selectClip(switchBack.current, { keepPlayhead: true });
@@ -775,7 +776,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
       autoPicked.current = false;
     }
     // the first finger of a gesture: anything still remembered from before is a lost finger
-    if (e.isPrimary && pts.current.size > 0) flush();
+    if (isFirst(e) && pts.current.size > 0) flush();
     // work on the clip that is on screen (playback may have moved on from the selected one)
     const st0 = getState();
     const selBefore = st0.selected;
@@ -793,8 +794,8 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     engine.pause();
     // nothing is selected: the picture under the finger is picked, and it is the one that moves (a tap that only selects is not a mode swap)
     autoPicked.current = reselected;
-    if (e.isPrimary) switchBack.current = null;
-    if (e.isPrimary && selBefore < 0 && st0.multi.length === 0) {
+    if (isFirst(e)) switchBack.current = null;
+    if (isFirst(e) && selBefore < 0 && st0.multi.length === 0) {
       const h0 = hitAt(e.clientX, e.clientY);
       if (h0 >= 0) {
         selectClip(h0, { keepPlayhead: true });
@@ -804,7 +805,7 @@ function Gestures({ boxW, boxH }: { boxW: number; boxH: number }) {
     }
     // something else is selected: one picture under the finger takes over the selection; with several stacked there,
     // the selected one keeps it when it is one of them (even if it is not in front), otherwise the front one is taken
-    else if (e.isPrimary && selBefore >= 0 && st0.multi.length === 0) {
+    else if (isFirst(e) && selBefore >= 0 && st0.multi.length === 0) {
       const hits = hitsAt(e.clientX, e.clientY);
       const pick = hits.length === 0 || hits.includes(getState().selected) ? -1 : hits[0]!;
       if (pick >= 0) {
@@ -1368,7 +1369,7 @@ const quietNow = () => fingers.size >= 2 || (fingers.size === 1 && !onBox);
 if (typeof window !== 'undefined') {
   const down = (e: PointerEvent) => {
     // the first finger of a new touch: anything still remembered from before was lost
-    if (e.isPrimary) (fingers.clear(), fingerAt.clear(), (onBox = 0));
+    if (isFirst(e)) (fingers.clear(), fingerAt.clear(), (onBox = 0));
     fingers.add(e.pointerId);
     fingerAt.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const el = e.target as Element | null;

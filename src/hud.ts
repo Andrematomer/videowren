@@ -3,6 +3,7 @@
  * ("Trim 1.20 s", "Crop 12%"). A one-off message stays about a second; a held one stays until the finger lets go, and
  * every message stays at least a moment, so it never flashes for a single frame.
  */
+import { isFirst } from './pointer.ts';
 const MIN_MS = 750;
 let timer = 0;
 let minUntil = 0;
@@ -40,7 +41,7 @@ const queuePlace = () => {
 if (typeof window !== 'undefined') {
   const track = (e: PointerEvent) => {
     // a new first finger starts a new gesture: any finger whose lift was never reported is forgotten
-    if (e.type === 'pointerdown' && e.isPrimary) fingers.clear();
+    if (e.type === 'pointerdown' && isFirst(e)) fingers.clear();
     const p = { x: e.clientX, y: e.clientY, t: performance.now() };
     fingers.set(e.pointerId, p);
     last = p;

@@ -341,6 +341,11 @@ export function App() {
   }, [side, ready, entered]);
   // Left-right layout: the columns slide for a moment (a plain resize of the preview by the divider must not lag)
   const [wAnim, setWAnim] = useState(false);
+  // the slide needs its class in the very render that changes the columns (a transition that is switched on one render later has already missed the change)
+  const stripNow = carrying === 'strip';
+  const stripPrev = useRef(stripNow);
+  const wSlide = wAnim || stripPrev.current !== stripNow;
+  stripPrev.current = stripNow;
   useEffect(() => {
     if (carrying === 'strip' || wasCarrying.current) {
       setWAnim(true);
@@ -348,7 +353,8 @@ export function App() {
       return () => clearTimeout(id);
     }
   }, [carrying === 'strip']);
-  useEffect(() => {
+  // (a layout effect: the bars start to shrink with the new class in this very frame, so the timeline must start to grow in it too, or the layout jumps first and then slides)
+  useLayoutEffect(() => {
     if (carrying) {
       if (!wasCarrying.current) {
         wasCarrying.current = true;
@@ -537,7 +543,7 @@ export function App() {
   }, []);
 
   return (
-    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${carrying === 'strip' ? 'carry-strip' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${wAnim ? 'w-anim' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
+    <div class={`app ${hAnim ? 'h-anim' : ''} ${carrying ? 'carry' : ''} ${carrying === 'strip' ? 'carry-strip' : ''} ${locked ? 'locked' : ''} ${slide ? 'slide' : ''} ${side ? 'side' : ''} ${wSlide ? 'w-anim' : ''} ${exporting ? 'exporting' : ''}`} style={{ '--tl-h': `${tlH}px`, '--pv-w': `${pvW}px` } as Record<string, string>}>
       <FilePicker />
       {debug && <DebugOverlay />}
       {dropping && <div class="drop-veil"><span>Drop to import</span></div>}

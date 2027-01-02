@@ -3801,14 +3801,19 @@ button.tl-time.tap {
 }
 
 /* ---- carrying: the bars under the preview step aside, the timeline takes their room ---- */
+/* the two bars shrink with the same curve and time as the timeline grows (--tl-h, .app.h-anim), so every edge of the layout moves smoothly from where it was:
+   the bar's own height is its starting point, a larger max-height would leave the first part of the slide without any effect and then catch up */
 .tl-bar {
   max-height: 64px;
   overflow: visible;
-  transition: max-height 0.28s ease, padding 0.28s ease, opacity 0.2s ease;
+  transition: max-height 0.28s cubic-bezier(0.3, 0.9, 0.3, 1), padding 0.28s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.2s ease;
 }
 .tabbar {
   max-height: 140px;
-  transition: max-height 0.28s ease, padding 0.28s ease, opacity 0.2s ease;
+  transition: max-height 0.28s cubic-bezier(0.3, 0.9, 0.3, 1), padding 0.28s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.2s ease;
+}
+.app:not(.side) .tabbar {
+  max-height: var(--tabbar-h, 56px);
 }
 .app.carry .tl-bar,
 .app.carry .tabbar {
@@ -3880,7 +3885,6 @@ button.tl-time.tap {
   transition: none !important;
 }
 .app.carry .tabbar {
-  transition: none;
   animation: none;
 }
 

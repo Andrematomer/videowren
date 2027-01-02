@@ -115,7 +115,7 @@ export function DebugOverlay() {
         p.moves = 0;
         p.trail = [[p.x, p.y]];
         p.target = nameOf(e.target);
-        say(`DOWN ${e.pointerType[0]}${e.pointerId % 100} ${Math.round(p.x)},${Math.round(p.y)} ${p.target}`);
+        say(`DOWN ${e.pointerType[0]}${e.pointerId % 100}${e.isPrimary ? '' : ' (not primary)'} ${Math.round(p.x)},${Math.round(p.y)} ${p.target}`);
       } else if (what === 'move') {
         p.moves++;
       } else {
