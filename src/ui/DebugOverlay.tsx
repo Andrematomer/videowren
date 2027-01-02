@@ -157,7 +157,16 @@ export function DebugOverlay() {
         touches = e.touches.length;
         say(`TCANCEL${e.touches.length}`);
       }),
-      on<MouseEvent>('click', (e) => say(`click ${nameOf(e.target)}`)),
+      on<MouseEvent>('click', (e) => {
+        say(`click ${nameOf(e.target)}`);
+        // where the tabs stand a moment after one is tapped (a tab that shifts on a phone can then be measured instead of guessed)
+        if ((e.target as Element | null)?.closest?.('.tabbar > .tab'))
+          window.setTimeout(() => {
+            const tabs = [...document.querySelectorAll('.tabbar > .tab')].map((t) => t.getBoundingClientRect());
+            const bar = document.querySelector('.tabbar')?.getBoundingClientRect();
+            say(`tabs x ${tabs.map((r) => Math.round(r.x)).join(' ')} | w ${tabs.map((r) => Math.round(r.width)).join(' ')} | bar ${bar ? `${Math.round(bar.x)} ${Math.round(bar.width)}` : '-'}`);
+          }, 450);
+      }),
       on<MouseEvent>('contextmenu', (e) => say(`ctxmenu ${nameOf(e.target)}`)),
       on<KeyboardEvent>('keydown', (e) => say(`key ${e.ctrlKey ? 'Ctrl+' : ''}${e.metaKey ? 'Cmd+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.altKey ? 'Alt+' : ''}${e.key}${e.repeat ? ' (repeat)' : ''} in ${nameOf(e.target)}`)),
       on('beforeinput', (e) => say(`beforeinput ${(e as InputEvent).inputType}`)),
